@@ -1,0 +1,587 @@
+import { useEffect, useRef, useState } from 'react';
+import { getChapter } from '../../data/chapters';
+import { EXERCISES, getExercisesForChapter } from '../../data/exercises';
+import { apiClient } from '../../services/apiClient';
+import { normalizeErrorFamily } from '../../runtime/friendlyErrors';
+import { pyodideClient } from '../../runtime/pyodideClient';
+import { useStudioStore } from '../../store/useStudioStore';
+import type { ExecutionResult, LayoutPreset, RetreatSnapshot } from '../../types/schema';
+import { CheckIcon, PlayIcon, StopIcon } from '../../components/Icons';
+import { CodeEditorPane } from './CodeEditorPane';
+import { ConsoleErrors } from './ConsoleErrors';
+import { FadedEditor } from '../practice/FadedEditor';
+import { ParsonsCanvas } from '../practice/ParsonsCanvas';
+import { ProsePane } from './ProsePane';
+import { TransportScrubber } from './TransportScrubber';
+import { VisualizerDock } from './VisualizerDock';
+
+export function WorkbenchView() {
+  const chapterId = useStudioStore((s) => s.chapterId);
+  const exerciseId = useStudioStore((s) => s.exerciseId);
+  const activeRung = useStudioStore((s) => s.activeRung);
+  const setActiveRung = useStudioStore((s) => s.setActiveRung);
+  const layoutPreset = useStudioStore((s) => s.layoutPreset);
+  const applyPreset = useStudioStore((s) => s.applyPreset);
+  const paneRatios = useStudioStore((s) => s.paneRatios);
+  const setPaneRatios = useStudioStore((s) => s.setPaneRatios);
+  const mobilePane = useStudioStore((s) => s.mobilePane);
+  const setMobilePane = useStudioStore((s) => s.setMobilePane);
+  const keywordMode = useStudioStore((s) => s.keywordMode);
+  const setActiveLens = useStudioStore((s) => s.setActiveLens);
+  const draftCodeByKey = useStudioStore((s) => s.draftCodeByKey);
+  const setDraftCode = useStudioStore((s) => s.setDraftCode);
+  const stdinByKey = useStudioStore((s) => s.stdinByKey);
+  const setStdin = useStudioStore((s) => s.setStdin);
+  const snapshots = useStudioStore((s) => s.snapshots);
+  const addSnapshot = useStudioStore((s) => s.addSnapshot);
+  const recordRunAttempt = useStudioStore((s) => s.recordRunAttempt);
+  const ruminatePrompt = useStudioStore((s) => s.ruminatePrompt);
+  const dismissRuminatePrompt = useStudioStore((s) => s.dismissRuminatePrompt);
+  const recordEffort = useStudioStore((s) => s.recordEffort);
+  const recordErrorOutcome = useStudioStore((s) => s.recordErrorOutcome);
+  const markExerciseSolved = useStudioStore((s) => s.markExerciseSolved);
+  const user = useStudioStore((s) => s.user);
+
+  const chapter = getChapter(chapterId);
+  const chapterExercises = getExercisesForChapter(chapterId);
+  const activeExercise = exerciseId
+    ? (EXERCISES.find((e) => e.id === exerciseId) ?? null)
+    : null;
+
+  const workspaceKey = activeExercise
+    ? `${activeExercise.id}-r${activeRung}`
+    : `ch-${chapter.chapterId}`;
+
+  const defaultSource =
+    activeExercise && activeRung === 4 && activeExercise.transfer
+      ? activeExercise.transfer.starterCode
+      : activeExercise
+        ? activeExercise.starterCode
+        : chapter.defaultCode;
+
+  const code = draftCodeByKey[workspaceKey] ?? defaultSource;
+  const stdinText =
+    stdinByKey[workspaceKey] ??
+    activeExercise?.stdinSample ??
+    chapter.defaultStdin ??
+    '';
+
+  const [result, setResult] = useState<ExecutionResult | null>(null);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [running, setRunning] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [whylineOpen, setWhylineOpen] = useState(false);
+  const [rescueOpen, setRescueOpen] = useState(false);
+  const [testBanner, setTestBanner] = useState<{ ok: boolean; text: string } | null>(null);
+  const [draggingSplit, setDraggingSplit] = useState<0 | 1 | null>(null);
+
+  const shellRef = useRef<HTMLDivElement>(null);
+
+  // Warm Pyodide worker automatically when entering Workbench
+  useEffect(() => {
+    pyodideClient.warmup();
+  }, []);
+
+  // Playback timer
+  useEffect(() => {
+    if (!playing || !result || result.steps.length === 0) return;
+    const id = window.setInterval(() => {
+      setStepIdx((cur) => {
+        if (cur >= result.steps.length - 1) {
+          setPlaying(false);
+          return cur;
+        }
+        return cur + 1;
+      });
+    }, 340);
+    return () => window.clearInterval(id);
+  }, [playing, result]);
+
+  // Reset transient trace when switching workspace
+  useEffect(() => {
+    setPlaying(false);
+    setResult(null);
+    setStepIdx(0);
+    setTestBanner(null);
+    setRescueOpen(false);
+  }, [workspaceKey]);
+
+  // Keyboard-operable pane resize pointer tracking
+  useEffect(() => {
+    if (draggingSplit === null) return;
+    const onMove = (e: PointerEvent) => {
+      if (!shellRef.current) return;
+      const rect = shellRef.current.getBoundingClientRect();
+      const pct = ((e.clientX - rect.left) / rect.width) * 100;
+      const [p0, p1, p2] = paneRatios;
+      if (draggingSplit === 0) {
+        const next0 = Math.min(60, Math.max(18, pct));
+        const next1 = Math.max(22, p0 + p1 - next0);
+        setPaneRatios([Math.round(next0), Math.round(next1), Math.max(0, 100 - Math.round(next0) - Math.round(next1))]);
+      } else {
+        const rightBound = Math.min(82, Math.max(38, pct));
+        const next1 = Math.max(22, rightBound - p0);
+        const next2 = Math.max(18, 100 - p0 - next1);
+        setPaneRatios([p0, Math.round(next1), Math.round(next2)]);
+      }
+      void p2;
+    };
+    const onUp = () => setDraggingSplit(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [draggingSplit, paneRatios, setPaneRatios]);
+
+  const handleRun = async () => {
+    setRunning(true);
+    setPlaying(false);
+    setTestBanner(null);
+    const stdinLines = stdinText.length > 0 ? stdinText.split('\n') : [];
+    try {
+      const exec = await pyodideClient.runPython(code, stdinLines, true);
+      setResult(exec);
+      setStepIdx(exec.steps.length > 0 ? 0 : 0);
+      recordEffort(activeExercise?.id ?? `ch-${chapter.chapterId}`, { ranCode: true });
+
+      if (exec.ok) {
+        recordRunAttempt(code, null);
+        addSnapshot({
+          workspaceKey,
+          code,
+          isGreen: true,
+          label: `${exec.durationMs}ms · OK`,
+        });
+        // Auto-select Lens D if script touched sqlite3
+        if (exec.steps.some((s) => s.sqlSnapshot && s.sqlSnapshot.tables.length > 0)) {
+          setActiveLens('D');
+        } else if (exec.steps.some((s) => s.fileTape)) {
+          setActiveLens('C');
+        } else if (Object.keys(exec.loopMatrix).length > 0 && chapter.chapterId === 5) {
+          setActiveLens('B');
+        }
+
+        // Verify exercise test case if an exercise is active
+        if (activeExercise) {
+          const check = activeExercise.testCases[0];
+          const outLower = exec.stdout.toLowerCase();
+          const expList =
+            activeRung === 4 && activeExercise.transfer?.expectedContains
+              ? activeExercise.transfer.expectedContains
+              : check?.expectedContains ?? [];
+          const passed = expList.every((needle) => outLower.includes(needle.toLowerCase()));
+          if (passed) {
+            markExerciseSolved(activeExercise.id, activeExercise.kcIds);
+            setTestBanner({
+              ok: true,
+              text: `PASS — Output matched expected check (${expList.join(', ')}). PFA mastery updated.`,
+            });
+          } else {
+            setTestBanner({
+              ok: false,
+              text: `Ran cleanly, but expected output containing: ${expList.join(', ')}.`,
+            });
+          }
+        }
+      } else {
+        const fam = exec.error ? normalizeErrorFamily(exec.error.type) : null;
+        if (fam) recordErrorOutcome(fam, false);
+        recordRunAttempt(code, exec.error?.type ?? 'Error');
+        addSnapshot({
+          workspaceKey,
+          code,
+          isGreen: false,
+          label: exec.error?.type ?? 'Error',
+          errorType: exec.error?.type,
+        });
+        if (user) {
+          apiClient
+            .logPracticeEvent({
+              workspaceKey,
+              exerciseId: activeExercise?.id ?? null,
+              rung: activeExercise ? activeRung : null,
+              code,
+              passed: false,
+              errorClass: exec.error?.type ?? 'Error',
+              durationMs: exec.durationMs,
+              kcIds: activeExercise?.kcIds ?? [],
+            })
+            .catch(() => {});
+        }
+      }
+    } catch (err) {
+      setResult({
+        ok: false,
+        engine: 'pyodide-314',
+        pythonVersion: '3.14',
+        durationMs: 0,
+        stdout: '',
+        stderr: err instanceof Error ? err.message : String(err),
+        steps: [],
+        truncated: false,
+        totalStepCount: 0,
+        loopMatrix: {},
+        executedLines: [],
+        error: {
+          type: 'RuntimeError',
+          message: err instanceof Error ? err.message : String(err),
+          line: 1,
+          traceback: err instanceof Error ? err.message : String(err),
+        },
+      });
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleLoadSnippet = (nextCode: string, lens?: 'A' | 'B' | 'C' | 'D', nextStdin?: string) => {
+    setDraftCode(workspaceKey, nextCode);
+    if (lens) setActiveLens(lens);
+    if (nextStdin !== undefined) setStdin(workspaceKey, nextStdin);
+    setMobilePane('code');
+  };
+
+  const handleRestoreSnapshot = (snap: RetreatSnapshot) => {
+    setDraftCode(workspaceKey, snap.code);
+  };
+
+  const currentStep = result?.steps[stepIdx] ?? null;
+  const scopedSnapshots = snapshots.filter((s) => s.workspaceKey === workspaceKey);
+
+  const [r0, r1, r2] = paneRatios;
+  const gridCols = `${r0 > 0 ? `${r0}fr` : '0fr'} ${r0 > 0 ? '5px' : '0px'} ${r1}fr ${r2 > 0 ? '5px' : '0px'} ${r2 > 0 ? `${r2}fr` : '0fr'}`;
+
+  const handleSplitterKey = (which: 0 | 1, e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' ? 3 : -3;
+    if (which === 0) {
+      const n0 = Math.min(60, Math.max(18, r0 + delta));
+      const n1 = Math.max(22, r0 + r1 - n0);
+      setPaneRatios([n0, n1, Math.max(0, 100 - n0 - n1)]);
+    } else {
+      const n1 = Math.min(72, Math.max(22, r1 + delta));
+      const n2 = Math.max(18, 100 - r0 - n1);
+      setPaneRatios([r0, n1, n2]);
+    }
+  };
+
+  return (
+    <div className="workbench-root">
+      {/* Compact Workbench Subbar */}
+      <div className="workbench-subbar">
+        <div className="flex-row flex-wrap">
+          <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>
+            {activeExercise ? activeExercise.code : `CH ${chapter.chapterId} SANDBOX`}
+          </span>
+          <strong className="small">
+            {activeExercise ? activeExercise.title : chapter.shortTitle}
+          </strong>
+          {activeExercise && (
+            <div className="seg-group" role="tablist" aria-label="Four-Rung Mastery Ladder">
+              {(
+                [
+                  [1, 'R1 Parsons'],
+                  [2, 'R2 Faded'],
+                  [3, 'R3 Guided'],
+                  [4, 'R4 Transfer'],
+                ] as const
+              ).map(([rung, label]) => (
+                <button
+                  key={rung}
+                  type="button"
+                  role="tab"
+                  className="seg-btn"
+                  aria-selected={activeRung === rung}
+                  onClick={() => setActiveRung(rung)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex-row flex-wrap">
+          <div className="seg-group desktop-only" role="group" aria-label="Layout presets">
+            {(
+              [
+                ['study', 'Study'],
+                ['code', 'Code'],
+                ['read', 'Read'],
+                ['project', 'Split'],
+              ] as Array<[LayoutPreset, string]>
+            ).map(([preset, label]) => (
+              <button
+                key={preset}
+                type="button"
+                className="seg-btn"
+                aria-pressed={layoutPreset === preset}
+                onClick={() => applyPreset(preset)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {running ? (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => pyodideClient.interrupt()}
+            >
+              <StopIcon size={12} />
+              <span>Interrupt</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={handleRun}
+              title="Run & Trace in Pyodide 314 (Ctrl+Enter)"
+            >
+              <PlayIcon size={12} />
+              <span>Run &amp; Trace</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile 3-tab selector (<1024px) */}
+      <div className="mobile-pane-tabs" role="tablist" aria-label="Mobile workspace panes">
+        {(['learn', 'code', 'visualize'] as const).map((p) => (
+          <button
+            key={p}
+            type="button"
+            role="tab"
+            className="mobile-pane-tab"
+            aria-selected={mobilePane === p}
+            onClick={() => setMobilePane(p)}
+          >
+            {p === 'learn' ? 'Learn' : p === 'code' ? 'Code' : 'Visualize'}
+          </button>
+        ))}
+      </div>
+
+      {/* Resizable Tri-Pane Grid */}
+      <div
+        ref={shellRef}
+        className="tri-pane-shell"
+        style={{ gridTemplateColumns: gridCols }}
+      >
+        <div
+          style={{ display: r0 > 0 ? 'flex' : 'none', minWidth: 0, minHeight: 0, flexDirection: 'column' }}
+          data-mobile-hidden={mobilePane !== 'learn' ? 'true' : undefined}
+        >
+          <ProsePane
+            chapter={chapter}
+            activeExercise={activeExercise}
+            code={code}
+            lastResult={result}
+            onLoadSnippet={handleLoadSnippet}
+          />
+        </div>
+
+        {r0 > 0 && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Resize prose and editor panes"
+            aria-valuenow={r0}
+            aria-valuemin={18}
+            aria-valuemax={60}
+            className="pane-splitter"
+            data-dragging={draggingSplit === 0 ? 'true' : undefined}
+            onPointerDown={() => setDraggingSplit(0)}
+            onKeyDown={(e) => handleSplitterKey(0, e)}
+          />
+        )}
+
+        {/* Center Pane: Instrumented CodeMirror 6 OR Rung 1 Parsons / Rung 2 Faded */}
+        <section
+          className="pane pane-editor"
+          data-mobile-hidden={mobilePane !== 'code' ? 'true' : undefined}
+          aria-label="Code and Practice Editor"
+        >
+          <div className="pane-header">
+            <span className="eyebrow">
+              {activeExercise
+                ? `Rung ${activeRung} · ${activeExercise.title}`
+                : `main.py · Ch ${chapter.chapterId}`}
+            </span>
+            <div className="flex-row">
+              {activeExercise && activeRung === 3 && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setRescueOpen((v) => !v)}
+                >
+                  {rescueOpen ? 'Hide Parsons Rescue' : 'Parsons Rescue'}
+                </button>
+              )}
+              {activeExercise && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setDraftCode(workspaceKey, defaultSource)}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {testBanner && (
+            <div
+              className={`lab-callout ${testBanner.ok ? 'lab-callout-success' : 'lab-callout-warn'}`}
+              style={{ margin: 0, borderLeftWidth: 3, borderTop: 0, borderRight: 0, padding: '7px 12px' }}
+              role="status"
+            >
+              <div className="flex-row xs">
+                <CheckIcon size={12} />
+                <span>{testBanner.text}</span>
+              </div>
+            </div>
+          )}
+
+          {activeExercise && activeRung === 1 ? (
+            <div className="pane-body">
+              <div style={{ padding: '10px 12px 0' }}>
+                <p className="small secondary" style={{ margin: '0 0 8px' }}>
+                  {activeExercise.prompt}
+                </p>
+              </div>
+              <ParsonsCanvas
+                exercise={activeExercise}
+                onSolved={() => markExerciseSolved(activeExercise.id, activeExercise.kcIds)}
+              />
+            </div>
+          ) : activeExercise && activeRung === 2 ? (
+            <div className="pane-body">
+              <FadedEditor
+                exercise={activeExercise}
+                onSolved={() => markExerciseSolved(activeExercise.id, activeExercise.kcIds)}
+              />
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              {activeExercise && activeRung === 4 && activeExercise.transfer && (
+                <div className="lab-callout" style={{ margin: 0, borderTop: 0, borderRight: 0, padding: '8px 12px' }}>
+                  <div className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>
+                    Rung 4 · Contextual Transfer (No Starters / No Subgoals)
+                  </div>
+                  <p className="xs" style={{ margin: '2px 0 0' }}>
+                    {activeExercise.transfer.prompt}
+                  </p>
+                </div>
+              )}
+
+              {activeExercise && activeRung === 3 && rescueOpen ? (
+                <div className="pane-body" style={{ borderBottom: '1px solid var(--hairline)' }}>
+                  <ParsonsCanvas
+                    exercise={activeExercise}
+                    rescueMode
+                    onSolved={() => {}}
+                    onCloseDrawer={() => setRescueOpen(false)}
+                  />
+                </div>
+              ) : (
+                <CodeEditorPane
+                  value={code}
+                  onChange={(next) => setDraftCode(workspaceKey, next)}
+                  step={currentStep}
+                  errorLine={result?.error?.line ?? null}
+                  keywordMode={keywordMode}
+                  onRunHotkey={handleRun}
+                />
+              )}
+
+              <TransportScrubber
+                result={result}
+                stepIdx={stepIdx}
+                playing={playing}
+                onChangeStep={(idx) => {
+                  setPlaying(false);
+                  setStepIdx(idx);
+                }}
+                onTogglePlay={() => setPlaying((p) => !p)}
+                onNextLoop={() => {
+                  if (!result) return;
+                  const loopLines = new Set(Object.values(result.loopMatrix).map((l) => l.loopLine));
+                  const next = result.steps.findIndex((s, i) => i > stepIdx && loopLines.has(s.line));
+                  if (next >= 0) setStepIdx(next);
+                }}
+                onJumpException={() => {
+                  if (!result) return;
+                  const exc = result.steps.findIndex((s) => s.exception != null);
+                  if (exc >= 0) setStepIdx(exc);
+                }}
+                snapshots={scopedSnapshots}
+                onRestoreSnapshot={handleRestoreSnapshot}
+                ruminatePrompt={ruminatePrompt}
+                onDismissRuminate={dismissRuminatePrompt}
+              />
+
+              <ConsoleErrors
+                result={result}
+                stdinText={stdinText}
+                onChangeStdin={(v) => setStdin(workspaceKey, v)}
+                onJumpToLine={() => {
+                  if (!result?.error) return;
+                  const hit = result.steps.findIndex((s) => s.line === result.error!.line);
+                  if (hit >= 0) setStepIdx(hit);
+                }}
+              />
+            </div>
+          )}
+        </section>
+
+        {r2 > 0 && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Resize editor and visualizer panes"
+            aria-valuenow={r2}
+            aria-valuemin={18}
+            aria-valuemax={60}
+            className="pane-splitter"
+            data-dragging={draggingSplit === 1 ? 'true' : undefined}
+            onPointerDown={() => setDraggingSplit(1)}
+            onKeyDown={(e) => handleSplitterKey(1, e)}
+          />
+        )}
+
+        <div
+          style={{ display: r2 > 0 ? 'flex' : 'none', minWidth: 0, minHeight: 0, flexDirection: 'column' }}
+          data-mobile-hidden={mobilePane !== 'visualize' ? 'true' : undefined}
+        >
+          <VisualizerDock
+            result={result}
+            step={currentStep}
+            code={code}
+            whylineOpen={whylineOpen}
+            onToggleWhyline={() => setWhylineOpen((v) => !v)}
+            onJumpToStep={(idx) => setStepIdx(idx)}
+          />
+        </div>
+      </div>
+
+      {/* Quick exercise picker footer hint if none selected */}
+      {!activeExercise && chapterExercises.length > 0 && (
+        <div
+          className="xs muted flex-between desktop-only"
+          style={{ padding: '4px 14px', borderTop: '1px solid var(--hairline)', background: 'var(--bg-surface)', flexShrink: 0 }}
+        >
+          <span>
+            Press <kbd>Esc</kbd> then <kbd>Tab</kbd> to exit editor focus · <kbd>Ctrl+Enter</kbd> to Run &amp; Trace
+          </span>
+          <span className="mono">{chapterExercises.length} interactive lab(s) available in Chapter {chapter.chapterId}</span>
+        </div>
+      )}
+    </div>
+  );
+}

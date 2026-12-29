@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Synced Pyodide WASM runtime (re-generated via npm run sync:pyodide)
+public/pyodide/
+
+# Backend database & Python caches
+backend/*.db
+backend/*.db-wal
+backend/*.db-shm
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment & local files
+.env
+.env.local
+.DS_Store
+Thumbs.db
