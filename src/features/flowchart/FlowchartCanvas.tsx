@@ -218,11 +218,11 @@ export function FlowchartCanvas({
         </div>
       ) : (
         <div
+          className="lab-dot-grid"
           style={{
             flex: 1,
             minHeight: 240,
             overflow: 'hidden',
-            background: 'var(--bg-canvas)',
             cursor: dragging ? 'grabbing' : 'grab',
             position: 'relative',
           }}

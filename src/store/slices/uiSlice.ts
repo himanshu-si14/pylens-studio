@@ -9,7 +9,7 @@ export const createUiSlice: StateCreator<StudioState, [], [], UiSlice> = (set, g
   layoutPreset: 'study',
   paneRatios: PRESET_RATIOS.study,
   mobilePane: 'learn',
-  theme: 'light',
+  theme: 'dark',
   fontMode: 'plex',
   codeSize: 15,
   keywordMode: true,

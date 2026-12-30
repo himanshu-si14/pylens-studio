@@ -41,6 +41,9 @@ export function WorkbenchView() {
   const recordErrorOutcome = useStudioStore((s) => s.recordErrorOutcome);
   const markExerciseSolved = useStudioStore((s) => s.markExerciseSolved);
   const pushToast = useStudioStore((s) => s.pushToast);
+  const setProseMode = useStudioStore((s) => s.setProseMode);
+  const activeLens = useStudioStore((s) => s.activeLens);
+  const backendHealth = useStudioStore((s) => s.backendHealth);
   const user = useStudioStore((s) => s.user);
 
   const chapter = getChapter(chapterId);
@@ -389,6 +392,33 @@ export function WorkbenchView() {
             ))}
           </div>
 
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setActiveLens('F');
+              setMobilePane('visualize');
+            }}
+          >
+            Flowchart
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setProseMode('tutor');
+              setMobilePane('learn');
+            }}
+          >
+            <span
+              className="ai-dot"
+              style={{
+                background: backendHealth?.aiTutorConfigured ? 'var(--status-success)' : undefined,
+              }}
+              aria-hidden="true"
+            />
+            <span>AI Tutor</span>
+          </button>
           {running ? (
             <button
               type="button"
@@ -673,18 +703,27 @@ export function WorkbenchView() {
         </div>
       </div>
 
-      {/* Quick exercise picker footer hint if none selected */}
-      {!activeExercise && chapterExercises.length > 0 && (
-        <div
-          className="xs muted flex-between desktop-only"
-          style={{ padding: '4px 14px', borderTop: '1px solid var(--hairline)', background: 'var(--bg-surface)', flexShrink: 0 }}
-        >
-          <span>
-            Press <kbd>Esc</kbd> then <kbd>Tab</kbd> to exit editor focus · <kbd>Ctrl+Enter</kbd> to Run &amp; Trace
+      {/* Precision IDE Bottom Status Bar */}
+      <footer className="ide-status-bar desktop-only" aria-label="Workbench status bar">
+        <div className="ide-status-group">
+          <span className="ide-status-item" data-state={execState}>
+            <span className="status-dot" data-state={execState} aria-hidden="true" />
+            <span>{execState.toUpperCase()}</span>
           </span>
-          <span className="mono">{chapterExercises.length} interactive lab(s) available in Chapter {chapter.chapterId}</span>
+          <span className="ide-status-item">CPython 3.14 WASM</span>
+          <span className="ide-status-item">Lens {activeLens}</span>
+          <span className="ide-status-item">
+            {result ? `Step ${stepIdx + 1}/${Math.max(1, result.steps.length)}` : 'No trace'}
+          </span>
+          <span className="ide-status-item">Wrap: {wordWrap ? 'ON' : 'OFF'}</span>
         </div>
-      )}
+        <div className="ide-status-group">
+          <span className="ide-status-item">Ctrl+Enter Run</span>
+          <span className="ide-status-item">←/→ Step</span>
+          <span className="ide-status-item">Space Play</span>
+          <span className="ide-status-item">{chapterExercises.length} ch labs</span>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -1,162 +1,165 @@
-/* PyLens Studio — Technical Lab Notebook Design Tokens
- * Calibrated OKLCH light & dark surfaces, strictly sRGB-gamut bounded.
- * Okabe-Ito CVD-safe status & Python 8-type categorical palette (PRD §4.2).
- * Zero gradients, zero drop shadows, zero neon halos.
+/* PyLens Studio — Refined Dark-First Developer Tool Design Tokens
+ * Primary theme: Instrument Slate (deep charcoal + graphite + controlled cobalt accent).
+ * Light theme: Mineral Paper (clean high-contrast editorial paper).
+ * Zero glow soup, zero excessive gradients, Okabe-Ito CVD-safe semantics.
  */
 
 :root,
-[data-theme="light"] {
-  /* 60% Neutral Paper Surface Tiers */
-  --bg-canvas: oklch(0.978 0.004 240);
-  --bg-surface: oklch(0.996 0.002 240);
-  --bg-elevated: oklch(0.955 0.006 240);
-  --bg-sunken: oklch(0.935 0.008 240);
-  --bg-active-line: oklch(0.946 0.022 252);
-  --bg-changed-cell: oklch(0.940 0.032 175);
-  --bg-diff-insert: oklch(0.942 0.032 175);
-  --bg-diff-update: oklch(0.952 0.040 80);
-  --bg-diff-delete: oklch(0.945 0.035 25);
-
-  /* 30% Ink & Architectural Hairlines */
-  --ink-primary: oklch(0.195 0.018 250);
-  --ink-secondary: oklch(0.365 0.018 250);
-  --ink-muted: oklch(0.470 0.015 250);
-  --ink-dim: oklch(0.620 0.012 248);
-  --hairline: oklch(0.858 0.010 245);
-  --hairline-strong: oklch(0.735 0.014 245);
-
-  /* 10% Locked Cobalt-Prussian Primary Accent */
-  --accent-cobalt: oklch(0.405 0.125 255);
-  --accent-cobalt-hover: oklch(0.340 0.125 255);
-  --accent-cobalt-ink: oklch(0.992 0.002 240);
-  --accent-cobalt-soft: oklch(0.938 0.026 252);
-  --accent-cobalt-border: oklch(0.650 0.095 254);
-  --focus-ring: oklch(0.405 0.125 255);
-
-  /* Exact PRD CVD-Safe Semantic Status Tokens (Machado 2009 verified) */
-  --status-success: oklch(0.475 0.089 175);
-  --status-success-soft: oklch(0.942 0.028 175);
-  --status-error: oklch(0.455 0.165 25);
-  --status-error-soft: oklch(0.948 0.032 25);
-  --status-warn: oklch(0.485 0.125 65);
-  --status-warn-soft: oklch(0.954 0.038 78);
-
-  /* Python 8 Core Data Types — Okabe-Ito Categorical Palette */
-  --type-num: oklch(0.425 0.118 255);
-  --type-num-bg: oklch(0.942 0.024 255);
-  --type-str: oklch(0.455 0.110 175);
-  --type-str-bg: oklch(0.942 0.024 175);
-  --type-bool: oklch(0.470 0.125 58);
-  --type-bool-bg: oklch(0.948 0.028 65);
-  --type-none: oklch(0.475 0.014 250);
-  --type-none-bg: oklch(0.930 0.006 250);
-  --type-list: oklch(0.455 0.128 315);
-  --type-list-bg: oklch(0.946 0.024 315);
-  --type-dict: oklch(0.450 0.130 25);
-  --type-dict-bg: oklch(0.948 0.024 25);
-  --type-tuple: oklch(0.440 0.095 215);
-  --type-tuple-bg: oklch(0.942 0.022 215);
-  --type-fn: oklch(0.390 0.090 278);
-  --type-fn-bg: oklch(0.940 0.022 278);
-
-  /* Novice Keyword-vs-Variable Code Highlighting */
-  --syn-keyword: oklch(0.395 0.135 255);
-  --syn-ident: oklch(0.240 0.016 250);
-  --syn-string: oklch(0.440 0.098 175);
-  --syn-number: oklch(0.460 0.130 55);
-  --syn-comment: oklch(0.510 0.014 245);
-  --syn-builtin: oklch(0.445 0.120 315);
-  --syn-op: oklch(0.380 0.022 250);
-  --syn-dim: oklch(0.680 0.010 245);
-
-  color-scheme: light;
-}
-
 [data-theme="dark"] {
-  /* 60% Neutral Instrument Slate Surface Tiers */
-  --bg-canvas: oklch(0.165 0.012 250);
-  --bg-surface: oklch(0.205 0.013 250);
-  --bg-elevated: oklch(0.248 0.015 250);
-  --bg-sunken: oklch(0.138 0.010 250);
-  --bg-active-line: oklch(0.258 0.042 252);
-  --bg-changed-cell: oklch(0.268 0.045 175);
-  --bg-diff-insert: oklch(0.262 0.042 175);
-  --bg-diff-update: oklch(0.285 0.048 75);
-  --bg-diff-delete: oklch(0.265 0.048 25);
+  /* 60% Neutral Deep Charcoal & Graphite Tiers */
+  --bg-canvas: #0d1117;
+  --bg-surface: #131822;
+  --bg-elevated: #1a202c;
+  --bg-sunken: #090c11;
+  --bg-active-line: #172337;
+  --bg-changed-cell: #132c29;
+  --bg-diff-insert: #122926;
+  --bg-diff-update: #2b2213;
+  --bg-diff-delete: #2d1719;
+  --lab-dot: rgba(148, 163, 184, 0.14);
 
-  /* 30% Ink & Architectural Hairlines */
-  --ink-primary: oklch(0.942 0.006 245);
-  --ink-secondary: oklch(0.790 0.010 245);
-  --ink-muted: oklch(0.675 0.012 245);
-  --ink-dim: oklch(0.510 0.012 248);
-  --hairline: oklch(0.312 0.014 250);
-  --hairline-strong: oklch(0.435 0.016 250);
+  /* 30% High-Contrast Neutral Ink & Crisp Hairlines */
+  --ink-primary: #edf2f7;
+  --ink-secondary: #b9c4d4;
+  --ink-muted: #8492a6;
+  --ink-dim: #5c687a;
+  --hairline: #232b38;
+  --hairline-strong: #323c4e;
 
-  /* 10% Locked Cobalt-Prussian Primary Accent */
-  --accent-cobalt: oklch(0.752 0.118 248);
-  --accent-cobalt-hover: oklch(0.820 0.105 248);
-  --accent-cobalt-ink: oklch(0.155 0.018 252);
-  --accent-cobalt-soft: oklch(0.268 0.046 252);
-  --accent-cobalt-border: oklch(0.535 0.105 250);
-  --focus-ring: oklch(0.752 0.118 248);
+  /* 10% Controlled Brand Accent (Precision Cobalt) */
+  --accent-cobalt: #5c9dff;
+  --accent-cobalt-hover: #7bb1ff;
+  --accent-cobalt-ink: #081224;
+  --accent-cobalt-soft: rgba(92, 157, 255, 0.13);
+  --accent-cobalt-border: rgba(92, 157, 255, 0.42);
+  --focus-ring: #5c9dff;
 
-  /* Exact PRD CVD-Safe Semantic Status Tokens (Machado 2009 verified) */
-  --status-success: oklch(0.790 0.115 175);
-  --status-success-soft: oklch(0.262 0.044 175);
-  --status-error: oklch(0.715 0.160 25);
-  --status-error-soft: oklch(0.268 0.052 25);
-  --status-warn: oklch(0.810 0.125 75);
-  --status-warn-soft: oklch(0.285 0.048 75);
+  /* CVD-Safe Semantic Status Tokens */
+  --status-success: #34d399;
+  --status-success-soft: rgba(52, 211, 153, 0.12);
+  --status-error: #f87171;
+  --status-error-soft: rgba(248, 113, 113, 0.12);
+  --status-warn: #fbbf24;
+  --status-warn-soft: rgba(251, 191, 36, 0.12);
 
-  /* Python 8 Core Data Types — Okabe-Ito Categorical Palette */
-  --type-num: oklch(0.775 0.115 248);
-  --type-num-bg: oklch(0.258 0.040 250);
-  --type-str: oklch(0.790 0.112 175);
-  --type-str-bg: oklch(0.256 0.038 175);
-  --type-bool: oklch(0.820 0.125 72);
-  --type-bool-bg: oklch(0.278 0.042 70);
-  --type-none: oklch(0.735 0.014 250);
-  --type-none-bg: oklch(0.242 0.012 250);
-  --type-list: oklch(0.785 0.120 315);
-  --type-list-bg: oklch(0.268 0.040 315);
-  --type-dict: oklch(0.750 0.135 28);
-  --type-dict-bg: oklch(0.268 0.044 25);
-  --type-tuple: oklch(0.780 0.095 215);
-  --type-tuple-bg: oklch(0.256 0.036 215);
-  --type-fn: oklch(0.790 0.095 278);
-  --type-fn-bg: oklch(0.264 0.038 278);
+  /* Python 8 Core Data Types */
+  --type-num: #70a9ff;
+  --type-num-bg: rgba(112, 169, 255, 0.12);
+  --type-str: #4ad4a8;
+  --type-str-bg: rgba(74, 212, 168, 0.12);
+  --type-bool: #f6c453;
+  --type-bool-bg: rgba(246, 196, 83, 0.12);
+  --type-none: #9aa5b5;
+  --type-none-bg: rgba(154, 165, 181, 0.12);
+  --type-list: #c89bff;
+  --type-list-bg: rgba(200, 155, 255, 0.12);
+  --type-dict: #ff8c7a;
+  --type-dict-bg: rgba(255, 140, 122, 0.12);
+  --type-tuple: #5fd2e6;
+  --type-tuple-bg: rgba(95, 210, 230, 0.12);
+  --type-fn: #a4b2ff;
+  --type-fn-bg: rgba(164, 178, 255, 0.12);
 
-  /* Novice Keyword-vs-Variable Code Highlighting */
-  --syn-keyword: oklch(0.775 0.125 250);
-  --syn-ident: oklch(0.925 0.006 245);
-  --syn-string: oklch(0.795 0.105 175);
-  --syn-number: oklch(0.820 0.120 65);
-  --syn-comment: oklch(0.620 0.014 245);
-  --syn-builtin: oklch(0.785 0.115 315);
-  --syn-op: oklch(0.810 0.012 245);
-  --syn-dim: oklch(0.470 0.012 248);
+  /* Code Syntax Highlighting */
+  --syn-keyword: #78b0ff;
+  --syn-ident: #e6ecf4;
+  --syn-string: #64deb4;
+  --syn-number: #f6c25b;
+  --syn-comment: #6c7a8e;
+  --syn-builtin: #caa2ff;
+  --syn-op: #c2cedd;
+  --syn-dim: #546072;
 
   color-scheme: dark;
+}
+
+[data-theme="light"] {
+  /* 60% Neutral Paper Surface Tiers */
+  --bg-canvas: #f5f7fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #edf1f6;
+  --bg-sunken: #e7ecf2;
+  --bg-active-line: #e8f0fc;
+  --bg-changed-cell: #e2f5f0;
+  --bg-diff-insert: #e6f6f0;
+  --bg-diff-update: #fdf3e0;
+  --bg-diff-delete: #fdeae9;
+  --lab-dot: rgba(15, 23, 42, 0.09);
+
+  /* 30% Ink & Hairlines */
+  --ink-primary: #141a24;
+  --ink-secondary: #3b4759;
+  --ink-muted: #5c697c;
+  --ink-dim: #8895a7;
+  --hairline: #d6dde6;
+  --hairline-strong: #bcc6d4;
+
+  /* 10% Controlled Brand Accent */
+  --accent-cobalt: #1d56b3;
+  --accent-cobalt-hover: #174490;
+  --accent-cobalt-ink: #ffffff;
+  --accent-cobalt-soft: #e9f0fb;
+  --accent-cobalt-border: #8db1eb;
+  --focus-ring: #1d56b3;
+
+  /* CVD-Safe Semantic Status Tokens */
+  --status-success: #0e7a6a;
+  --status-success-soft: #e4f4f1;
+  --status-error: #ba2e2a;
+  --status-error-soft: #fbeaea;
+  --status-warn: #a85f0b;
+  --status-warn-soft: #fcf2e2;
+
+  /* Python 8 Core Data Types */
+  --type-num: #1d56b3;
+  --type-num-bg: #eaf1fb;
+  --type-str: #0e7a6a;
+  --type-str-bg: #e5f5f2;
+  --type-bool: #a25a08;
+  --type-bool-bg: #fcf2e3;
+  --type-none: #5c697c;
+  --type-none-bg: #eef1f5;
+  --type-list: #7b3fb0;
+  --type-list-bg: #f3ecfa;
+  --type-dict: #b53a2e;
+  --type-dict-bg: #fbeceb;
+  --type-tuple: #0d7388;
+  --type-tuple-bg: #e6f4f7;
+  --type-fn: #394aa0;
+  --type-fn-bg: #eceffa;
+
+  /* Code Syntax Highlighting */
+  --syn-keyword: #1d56b3;
+  --syn-ident: #1e2734;
+  --syn-string: #0f7666;
+  --syn-number: #a55d09;
+  --syn-comment: #6e7b8d;
+  --syn-builtin: #7b3fb0;
+  --syn-op: #3b4759;
+  --syn-dim: #9aa5b5;
+
+  color-scheme: light;
 }
 
 :root {
   /* Typography */
   --font-prose: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
   --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --code-size: 15px;
+  --code-size: 14.5px;
 
-  /* Architectural Geometry */
-  --topbar-height: 56px;
+  /* Geometry */
+  --topbar-height: 52px;
+  --statusbar-height: 26px;
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-md: 10px;
 
-  /* Motion — strictly GPU-composited and under 220ms */
+  /* Motion — strictly GPU-composited and crisp */
   --ease-lab: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 120ms;
-  --dur-med: 190ms;
+  --dur-med: 180ms;
 
-  /* Z-index layers */
+  /* Layers */
   --z-sticky: 20;
   --z-popover: 40;
   --z-drawer: 60;
@@ -169,7 +172,6 @@
 }
 
 [data-font-mode="opendyslexic"] {
-  /* Bundled graceful spacing preset when external OpenDyslexic font file is absent */
   --font-prose: "OpenDyslexic", "Lexend", "IBM Plex Sans", system-ui, sans-serif;
   letter-spacing: 0.025em;
   word-spacing: 0.08em;

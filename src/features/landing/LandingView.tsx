@@ -2,102 +2,94 @@ import { useState } from 'react';
 import { CHAPTERS } from '../../data/chapters';
 import { EXERCISES } from '../../data/exercises';
 import { GLOSSARY } from '../../data/glossary';
-import { PROJECTS } from '../../data/projects';
 import { pyodideClient } from '../../runtime/pyodideClient';
 import { useStudioStore } from '../../store/useStudioStore';
-import { ArrowRightIcon, DatabaseIcon, LockIcon, PlayIcon, StepBackIcon, StepForwardIcon } from '../../components/Icons';
+import { ArrowRightIcon, PlayIcon, StepBackIcon, StepForwardIcon } from '../../components/Icons';
 
 const DEMO_STEPS = [
   {
-    step: 0,
     line: 1,
-    collapsed: '(5 + 9) * (15 - 7)',
+    chip: '(5 + 9) * (15 - 7)',
+    out: 'waiting…',
     note: 'Parse expression tree respecting parentheses before multiplication.',
     skipped: false,
   },
   {
-    step: 1,
     line: 1,
-    collapsed: '14 * (15 - 7)',
-    note: 'Left sub-expression collapses first: 5 + 9 evaluates to int 14.',
+    chip: '14 * 8 → 112',
+    out: 'waiting…',
+    note: 'Sub-expressions collapse inline step-by-step directly inside CodeMirror.',
     skipped: false,
   },
   {
-    step: 2,
-    line: 1,
-    collapsed: '14 * 8',
-    note: 'Right sub-expression collapses next: 15 - 7 evaluates to int 8.',
-    skipped: false,
-  },
-  {
-    step: 3,
-    line: 1,
-    collapsed: '112',
-    note: 'Final binary multiplication yields int 112 (tabular, slashed zero active).',
-    skipped: false,
-  },
-  {
-    step: 4,
     line: 2,
-    collapsed: 'False and [SKIPPED: x / y > 2]',
-    note: 'Short-Circuit X-Ray: y != 0 is False, so CPython skips x / y entirely — zero crash.',
+    chip: 'SKIPPED (short-circuit)',
+    out: 'waiting…',
+    note: 'y != 0 is False, so CPython skips x / y entirely — zero ZeroDivisionError.',
     skipped: true,
   },
-];
-
-const LENSES = [
-  { id: 'A' as const, code: 'Lens A', title: 'Inline Expression Collapse', detail: 'Substitutes sub-expressions step-by-step inline, dims short-circuited operands, and flags void None returns like t = t.sort().' },
-  { id: 'B' as const, code: 'Lens B', title: 'Projection Box Loop Matrix', detail: 'Displays iterations as columns and variables as rows so accumulation trajectories and off-by-one defects appear at a glance.' },
-  { id: 'C' as const, code: 'Lens C', title: 'Heap, Aliasing & File Tape', detail: 'Draws stack frames, id() pointers, Aliasing Pulses on shared mutation, O(1) File Tape streaming, and \\n glyphs.' },
-  { id: 'D' as const, code: 'Lens D', title: 'SQLite Crow’s Foot ER', detail: 'Intercepts sqlite3 queries to render live tables, PK/FK/UNIQUE rules, PRAGMA foreign_keys status, and row-level diffs.' },
-];
-
-const MECHANISMS = [
-  { num: '01', title: 'Four-Lens Glass Interpreter', desc: 'Synchronized notional machine driven by one AST + PEP 669 sys.monitoring execution clock.' },
-  { num: '02', title: 'PRIMM & FSRS Margin Prose', desc: '5-second Predict-Before-Run gates paired with parameterized code-trace cards (90% default retention).' },
-  { num: '03', title: 'Four-Rung Practice Ladder', desc: 'Accessible 2D Adaptive Parsons → Faded Worked Example → Guided Write-Code → Contextual Transfer.' },
-  { num: '04', title: 'Examplar QA & Whyline', desc: 'Pre-coding Wheat/Chaff mutant testing plus deterministic causal “Why didn’t line N run?” queries.' },
-  { num: '05', title: 'Progressive Error Fading', desc: 'Raw CPython 3.14 traceback always first; concise 2-sentence translation fades across Stages 1→3.' },
-  { num: '06', title: 'Effort-Gated Socratic Guide', desc: 'Unlocks after a run, QA pass, or hypothesis — chapter-scoped with AST solution-leak firewall.' },
+  {
+    line: 3,
+    chip: 'stdout: 112 False',
+    out: '112 False',
+    note: 'Every step, variable, loop iteration, and SQL row stays tied to one real clock.',
+    skipped: false,
+  },
 ];
 
 export function LandingView() {
   const openChapter = useStudioStore((s) => s.openChapter);
   const setRoute = useStudioStore((s) => s.setRoute);
-  const openAuth = useStudioStore((s) => s.openAuth);
+  const setProseMode = useStudioStore((s) => s.setProseMode);
   const setActiveLens = useStudioStore((s) => s.setActiveLens);
-  const setActiveProjectSlug = useStudioStore((s) => s.setActiveProjectSlug);
+  const openAuth = useStudioStore((s) => s.openAuth);
   const solvedExercises = useStudioStore((s) => s.solvedExercises);
   const user = useStudioStore((s) => s.user);
   const backendHealth = useStudioStore((s) => s.backendHealth);
 
   const [demoIdx, setDemoIdx] = useState(1);
   const cur = DEMO_STEPS[demoIdx];
+  const solvedCount = Object.keys(solvedExercises).length;
+  const totalKcs = CHAPTERS.reduce((n, c) => n + c.kcs.length, 0);
+
+  const workflow = [
+    { num: '01', label: 'Write', hint: 'CM6 editor', action: () => openChapter(3) },
+    { num: '02', label: 'Execute', hint: 'Pyodide 314', action: () => openChapter(3) },
+    { num: '03', label: 'Inspect', hint: 'Heap & loops', action: () => { setActiveLens('C'); openChapter(8); } },
+    { num: '04', label: 'Debug', hint: 'Whyline + step', action: () => { setActiveLens('A'); openChapter(5); } },
+    { num: '05', label: 'Visualize', hint: 'AST Flowchart', action: () => setRoute('flowchart') },
+    { num: '06', label: 'Understand', hint: 'Gemini Tutor', action: () => { setProseMode('tutor'); openChapter(3); } },
+    { num: '07', label: 'Improve', hint: '57 labs & QA', action: () => setRoute('assessments') },
+  ];
+
+  const featuredChapters = [CHAPTERS[0], CHAPTERS[2], CHAPTERS[4], CHAPTERS[7], CHAPTERS[10]];
 
   return (
     <div className="scroll-page">
-      <div className="page-container">
-        {/* Modern Swiss-Editorial Hero */}
-        <section className="overview-hero" style={{ paddingTop: 28, paddingBottom: 48 }}>
+      <div className="page-container" style={{ paddingTop: 22 }}>
+        {/* Focused Developer-Tool Studio Hero */}
+        <section className="studio-hero">
           <div className="stack-lg">
             <div className="flex-row flex-wrap">
-              <span className="badge badge-cobalt">Pyodide 314.0.8 · CPython 3.14</span>
-              <span className={`badge ${backendHealth ? 'badge-pass' : ''}`}>
-                <DatabaseIcon size={12} />
-                {backendHealth ? `SQLite ${backendHealth.sqliteVersion} Connected` : 'Guest Mode Ready'}
+              <span className="badge badge-cobalt mono">CPython 3.14 WASM</span>
+              <span className={`badge mono ${backendHealth?.aiTutorConfigured ? 'badge-pass' : ''}`}>
+                {backendHealth?.aiTutorConfigured ? 'Gemini AI Tutor Live' : 'AI Tutor Ready'}
+              </span>
+              <span className="badge mono">
+                {backendHealth ? `SQLite ${backendHealth.sqliteVersion}` : 'Offline Ready'}
               </span>
             </div>
 
             <div className="stack-sm">
-              <h1 className="display-title">
-                See every expression, loop, alias, and SQLite row as Python runs.
+              <h1 className="display-title" style={{ fontSize: 'clamp(1.9rem, 3.2vw, 2.85rem)', maxWidth: '18ch' }}>
+                See Python think while you code.
               </h1>
-              <p className="prose-col secondary" style={{ margin: 0, fontSize: '1.08rem' }}>
-                PyLens Studio unifies a 12-chapter interactive Python curriculum, live in-browser WebAssembly execution, four synchronized runtime lenses, accessible 2D Parsons puzzles, and a FastAPI + SQLite mastery backend inside one calm workspace.
+              <p className="secondary prose-col" style={{ margin: 0, fontSize: '1rem', maxWidth: '50ch' }}>
+                Write real Python in the browser, step through actual AST execution traces, generate live control-flow diagrams, visualize data structures, and ask the Gemini-powered AI Tutor — zero installs.
               </p>
             </div>
 
-            <div className="flex-row flex-wrap" style={{ gap: 12 }}>
+            <div className="flex-row flex-wrap" style={{ gap: 10 }}>
               <button
                 type="button"
                 className="btn btn-primary btn-lg"
@@ -106,351 +98,252 @@ export function LandingView() {
                   openChapter(3);
                 }}
               >
-                <PlayIcon size={15} />
-                <span>Launch Workbench</span>
+                <PlayIcon size={14} />
+                <span>Open Workbench</span>
               </button>
+              <button
+                type="button"
+                className="btn btn-lg"
+                onClick={() => {
+                  pyodideClient.warmup();
+                  setRoute('flowchart');
+                }}
+              >
+                Flowchart Lab
+              </button>
+              <button
+                type="button"
+                className="btn btn-lg"
+                onClick={() => {
+                  setProseMode('tutor');
+                  openChapter(3);
+                }}
+              >
+                Ask AI Tutor
+              </button>
+            </div>
 
-              {!user ? (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-lg"
-                    onClick={() => openAuth('signup')}
-                  >
-                    <LockIcon size={15} />
-                    <span>Create Free Account</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    onClick={() => openAuth('signin')}
-                  >
-                    Sign In →
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-lg"
-                  onClick={() => setRoute('account')}
-                >
-                  <span>My DB Profile ({user.name})</span>
-                  <ArrowRightIcon size={15} />
-                </button>
-              )}
+            <div className="flex-row flex-wrap xs mono muted" style={{ gap: '8px 18px' }}>
+              <span>12 chapters</span>
+              <span>{EXERCISES.length} labs</span>
+              <span>{GLOSSARY.length} glossary terms</span>
+              <span>{totalKcs} tracked skills</span>
+              <span>{solvedCount} solved</span>
             </div>
           </div>
 
-          {/* Interactive Live Preview Card */}
-          <div className="demo-shell" style={{ borderRadius: 'var(--radius-md)', overflow: 'hidden' }} aria-label="Interactive Inline Expression Collapse preview">
-            <div className="demo-header" style={{ padding: '12px 16px' }}>
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Live Preview · Lens A</span>
+          {/* Embedded Realistic IDE Window Preview */}
+          <div className="ide-frame" aria-label="Interactive Python trace window preview">
+            <div className="ide-frame-bar">
+              <div className="flex-row">
+                <span className="ide-frame-tab">main.py</span>
+                <span className="xs muted mono">Lens A · Trace</span>
+              </div>
               <span className="mono xs tnum muted">
-                Step {demoIdx + 1} / {DEMO_STEPS.length}
+                Step {demoIdx + 1}/{DEMO_STEPS.length}
               </span>
             </div>
 
-            <div style={{ padding: 18 }} className="stack-md">
+            <div className="lab-dot-grid" style={{ padding: '16px 14px' }}>
               <div
                 className="mono"
                 style={{
-                  background: 'var(--bg-sunken)',
                   border: '1px solid var(--hairline)',
-                  borderRadius: 'var(--radius-xs)',
-                  padding: '16px 16px',
-                  fontSize: 14.5,
-                  lineHeight: 1.85,
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface)',
+                  padding: '12px 10px',
+                  fontSize: 13.5,
+                  lineHeight: 1.9,
                 }}
               >
-                <div
-                  style={{
-                    background: cur.line === 1 ? 'var(--bg-active-line)' : 'transparent',
-                    padding: '3px 8px',
-                    borderLeft: cur.line === 1 ? '3px solid var(--accent-cobalt)' : '3px solid transparent',
-                  }}
-                >
-                  <span className="muted" style={{ marginRight: 12 }}>1</span>
+                <div style={{ padding: '1px 8px', background: cur.line === 1 ? 'var(--bg-active-line)' : 'transparent', borderLeft: cur.line === 1 ? '3px solid var(--accent-cobalt)' : '3px solid transparent' }}>
+                  <span className="muted" style={{ marginRight: 10 }}>1</span>
                   <span>total = (5 + 9) * (15 - 7)</span>
-                  {cur.line === 1 && (
-                    <span className="cm-inline-chip" style={{ fontSize: 12.5, height: 22 }}>→ {cur.collapsed}</span>
-                  )}
+                  {cur.line === 1 && <span className="cm-inline-chip">{cur.chip}</span>}
                 </div>
-                <div
-                  style={{
-                    background: cur.line === 2 ? 'var(--bg-active-line)' : 'transparent',
-                    padding: '3px 8px',
-                    borderLeft: cur.line === 2 ? '3px solid var(--accent-cobalt)' : '3px solid transparent',
-                    marginTop: 4,
+                <div style={{ padding: '1px 8px', background: cur.line === 2 ? 'var(--bg-active-line)' : 'transparent', borderLeft: cur.line === 2 ? '3px solid var(--accent-cobalt)' : '3px solid transparent' }}>
+                  <span className="muted" style={{ marginRight: 10 }}>2</span>
+                  <span>safe = (y != 0) and </span>
+                  <span className={cur.skipped ? 'cm-shortcircuit-dim' : ''}>(x / y &gt; 2)</span>
+                  {cur.line === 2 && <span className="cm-inline-chip cm-inline-chip-none">{cur.chip}</span>}
+                </div>
+                <div style={{ padding: '1px 8px', background: cur.line === 3 ? 'var(--bg-active-line)' : 'transparent', borderLeft: cur.line === 3 ? '3px solid var(--accent-cobalt)' : '3px solid transparent' }}>
+                  <span className="muted" style={{ marginRight: 10 }}>3</span>
+                  <span>print(total, safe)</span>
+                  {cur.line === 3 && <span className="cm-inline-chip">{cur.chip}</span>}
+                </div>
+              </div>
+
+              <div className="flex-between" style={{ marginTop: 12, gap: 10 }}>
+                <p className="xs secondary" style={{ margin: 0, flex: 1 }}>
+                  {cur.note}
+                </p>
+                <div className="flex-row" style={{ flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-icon-sm"
+                    disabled={demoIdx === 0}
+                    onClick={() => setDemoIdx((i) => Math.max(0, i - 1))}
+                    aria-label="Previous step"
+                  >
+                    <StepBackIcon size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-icon-sm"
+                    disabled={demoIdx === DEMO_STEPS.length - 1}
+                    onClick={() => setDemoIdx((i) => Math.min(DEMO_STEPS.length - 1, i + 1))}
+                    aria-label="Next step"
+                  >
+                    <StepForwardIcon size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="ide-frame-console flex-between">
+              <span>stdout &gt; {cur.out}</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ height: 24, padding: '0 8px', fontSize: 11.5 }}
+                onClick={() => {
+                  pyodideClient.warmup();
+                  setActiveLens('A');
+                  openChapter(3);
+                }}
+              >
+                Run live →
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* Core Workflow Strip */}
+        <section aria-label="PyLens Studio core workflow">
+          <div className="workflow-strip">
+            {workflow.map((w) => (
+              <button key={w.num} type="button" className="workflow-step-btn" onClick={w.action}>
+                <span className="workflow-step-num">{w.num}</span>
+                <span className="workflow-step-label">{w.label}</span>
+                <span className="workflow-step-hint">{w.hint}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* Focused 3-Column Studio Bento */}
+        <section className="studio-bento" aria-label="Workspace quick launch">
+          <div className="bento-panel">
+            <div className="flex-between">
+              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Jump Into a Lesson</span>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRoute('curriculum')}>
+                All 12 →
+              </button>
+            </div>
+            <div className="stack-sm">
+              {featuredChapters.map((ch) => (
+                <button
+                  key={ch.chapterId}
+                  type="button"
+                  className="bento-row-btn"
+                  onClick={() => {
+                    pyodideClient.warmup();
+                    openChapter(ch.chapterId);
                   }}
                 >
-                  <span className="muted" style={{ marginRight: 12 }}>2</span>
-                  <span>safe = (y != 0) and </span>
-                  <span className={cur.skipped ? 'cm-shortcircuit-dim' : ''}>
-                    (x / y &gt; 2)
-                  </span>
-                  {cur.skipped && (
-                    <span className="cm-inline-chip cm-inline-chip-none" style={{ fontSize: 12.5, height: 22 }}>SKIPPED</span>
-                  )}
+                  <div className="flex-row" style={{ minWidth: 0 }}>
+                    <span className="mono xs" style={{ color: 'var(--accent-cobalt)', fontWeight: 700 }}>
+                      {String(ch.chapterId).padStart(2, '0')}
+                    </span>
+                    <span className="small" style={{ fontWeight: 500 }}>{ch.shortTitle}</span>
+                  </div>
+                  <span className="badge mono">Lens {ch.defaultLens}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="bento-panel">
+            <div className="flex-between">
+              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Interactive Labs</span>
+              <span className="badge mono">Real Ops</span>
+            </div>
+            <div className="stack-sm">
+              <button type="button" className="bento-row-btn" onClick={() => setRoute('flowchart')}>
+                <div>
+                  <div className="small" style={{ fontWeight: 600 }}>AST Flowchart Lab</div>
+                  <div className="xs muted">Branches, loops, functions &amp; run highlight</div>
                 </div>
-              </div>
-
-              <p className="small secondary" style={{ margin: 0, minHeight: 42 }}>
-                {cur.note}
-              </p>
-
-              <div className="flex-between" style={{ borderTop: '1px solid var(--hairline)', paddingTop: 12 }}>
-                <div className="flex-row">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-icon-sm"
-                    onClick={() => setDemoIdx((i) => Math.max(0, i - 1))}
-                    disabled={demoIdx === 0}
-                    aria-label="Previous demo step"
-                  >
-                    <StepBackIcon size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-icon-sm"
-                    onClick={() => setDemoIdx((i) => Math.min(DEMO_STEPS.length - 1, i + 1))}
-                    disabled={demoIdx === DEMO_STEPS.length - 1}
-                    aria-label="Next demo step"
-                  >
-                    <StepForwardIcon size={14} />
-                  </button>
-                </div>
-
-                <div className="flex-row">
-                  <span className="type-chip" data-type="int"># int</span>
-                  <span className="type-chip" data-type="bool">⊤⊥ bool</span>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      pyodideClient.warmup();
-                      setActiveLens('A');
-                      openChapter(3);
-                    }}
-                  >
-                    Run Live
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Corpus & Backend Telemetry Strip */}
-        <section className="metric-strip" aria-label="Curriculum scope metrics">
-          <div className="metric-cell">
-            <div className="eyebrow">Core Chapters</div>
-            <div className="metric-value tnum">12 <span className="small muted">interactive</span></div>
-          </div>
-          <div className="metric-cell">
-            <div className="eyebrow">Glossary Terms</div>
-            <div className="metric-value tnum">{GLOSSARY.length} <span className="small muted">indexed</span></div>
-          </div>
-          <div className="metric-cell">
-            <div className="eyebrow">Exercises &amp; Labs</div>
-            <div className="metric-value tnum">{EXERCISES.length} <span className="small muted">{Object.keys(solvedExercises).length} solved</span></div>
-          </div>
-          <div className="metric-cell">
-            <div className="eyebrow">Database &amp; Projects</div>
-            <div className="metric-value tnum">7 <span className="small muted">projects · SQLite</span></div>
-          </div>
-        </section>
-
-        {/* Dual-Tier Architecture Highlight */}
-        <section className="landing-band">
-          <div className="flex-between flex-wrap" style={{ marginBottom: 20 }}>
-            <div>
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>System Architecture</span>
-              <h2 className="section-title" style={{ marginTop: 4 }}>Zero-latency WASM meets persistent SQLite</h2>
-            </div>
-          </div>
-          <div className="arch-grid">
-            <div className="arch-card stack-sm">
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Tier 1 · Browser WASM</span>
-              <strong style={{ fontSize: 16 }}>Pyodide 314.0.8 Worker</strong>
-              <p className="small secondary" style={{ margin: 0 }}>
-                Every chapter script, AST expression trace, file tape, and SQLite query runs locally in WebAssembly with mounted <code>/data</code> files and instant interruption.
-              </p>
-            </div>
-            <div className="arch-card stack-sm">
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Tier 2 · Backend API</span>
-              <strong style={{ fontSize: 16 }}>FastAPI + SQLite 3.50</strong>
-              <p className="small secondary" style={{ margin: 0 }}>
-                Authenticated learners sync drafts, Retreat checkpoints, PFA Knowledge Component probabilities, FSRS review logs, and preferences across sessions.
-              </p>
-            </div>
-            <div className="arch-card stack-sm">
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Tier 3 · Grading</span>
-              <strong style={{ fontSize: 16 }}>AST Rubrics &amp; Signed Receipts</strong>
-              <p className="small secondary" style={{ margin: 0 }}>
-                Unit &amp; Final Exams run in isolated subprocesses with wall-clock timeouts, AST structure verification, and HMAC-SHA256 signed exam receipts.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Four Synchronized Lenses */}
-        <section className="landing-band">
-          <div className="flex-between flex-wrap" style={{ marginBottom: 20 }}>
-            <div>
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Glass Interpreter</span>
-              <h2 className="section-title" style={{ marginTop: 4 }}>Four synchronized runtime lenses</h2>
-            </div>
-            <span className="badge">One execution clock</span>
-          </div>
-          <div className="project-preview-grid">
-            {LENSES.map((lens) => (
-              <button
-                key={lens.id}
-                type="button"
-                className="project-preview-card"
-                onClick={() => {
-                  pyodideClient.warmup();
-                  setActiveLens(lens.id);
-                  openChapter(lens.id === 'D' ? 11 : lens.id === 'B' ? 5 : lens.id === 'C' ? 8 : 3);
-                }}
-              >
-                <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>{lens.code}</span>
-                <strong style={{ fontSize: 16 }}>{lens.title}</strong>
-                <span className="small secondary">{lens.detail}</span>
+                <ArrowRightIcon size={14} />
               </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 7 Explained Projects Showcase */}
-        <section className="landing-band">
-          <div className="flex-between flex-wrap" style={{ marginBottom: 20 }}>
-            <div>
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>End-to-End Studio</span>
-              <h2 className="section-title" style={{ marginTop: 4 }}>Seven guided real-world projects</h2>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setRoute('projects')}>
-              Open Projects Studio →
-            </button>
-          </div>
-          <div className="project-preview-grid">
-            {PROJECTS.map((p) => (
-              <button
-                key={p.slug}
-                type="button"
-                className="project-preview-card"
-                onClick={() => {
-                  pyodideClient.warmup();
-                  setActiveProjectSlug(p.slug);
-                  setRoute('projects');
-                }}
-              >
-                <div className="flex-between">
-                  <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Project 0{p.number}</span>
-                  <span className="badge">{p.chaptersSpan}</span>
+              <button type="button" className="bento-row-btn" onClick={() => setRoute('visualizers')}>
+                <div>
+                  <div className="small" style={{ fontWeight: 600 }}>DS &amp; Algorithm Visualizer</div>
+                  <div className="xs muted">Stack, Queue, BST, Hash, 5 Sorts, 2 Searches</div>
                 </div>
-                <strong style={{ fontSize: 16 }}>{p.title}</strong>
-                <span className="small secondary">{p.summary}</span>
+                <ArrowRightIcon size={14} />
               </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 12-Chapter Interactive Syllabus Ledger */}
-        <section className="landing-band">
-          <div className="flex-between flex-wrap" style={{ marginBottom: 16 }}>
-            <div>
-              <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Full Curriculum</span>
-              <h2 className="section-title" style={{ marginTop: 4 }}>12-Chapter Interactive Syllabus</h2>
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => setRoute('curriculum')}>
-              View Glossary &amp; KC DAG →
-            </button>
-          </div>
-          <div style={{ borderTop: '1px solid var(--hairline-strong)' }}>
-            {CHAPTERS.map((ch) => (
-              <button
-                key={ch.chapterId}
-                type="button"
-                className="chapter-ledger-row"
-                onClick={() => {
-                  pyodideClient.warmup();
-                  openChapter(ch.chapterId);
-                }}
-              >
-                <span className="mono tnum eyebrow" style={{ color: 'var(--accent-cobalt)' }}>
-                  CH {String(ch.chapterId).padStart(2, '0')}
-                </span>
-                <span style={{ fontWeight: 600, fontSize: 15.5 }}>{ch.title}</span>
-                <span className="small muted chapter-ledger-hide-sm truncate">
-                  {ch.signatureVisualizer}
-                </span>
-                <span className="mono xs muted tnum chapter-ledger-hide-sm">
-                  {ch.sourceCounts.targetGlossary}g · {ch.sourceCounts.targetExercises}ex · {ch.sourceCounts.figures}f
-                </span>
-                <span className="badge" style={{ justifySelf: 'end' }}>
-                  Lens {ch.defaultLens}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* Six Research-Backed Mechanisms */}
-        <section style={{ paddingTop: 44 }}>
-          <h2 className="section-title" style={{ marginBottom: 18 }}>
-            Six Research-Backed Learning Mechanisms
-          </h2>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
-              gap: '0 32px',
-              borderTop: '1px solid var(--hairline)',
-            }}
-          >
-            {MECHANISMS.map((m) => (
-              <div key={m.num} style={{ padding: '18px 0', borderBottom: '1px solid var(--hairline)' }}>
-                <div className="flex-row" style={{ marginBottom: 6 }}>
-                  <span className="mono xs tnum" style={{ color: 'var(--accent-cobalt)', fontWeight: 700 }}>
-                    {m.num}
-                  </span>
-                  <strong style={{ fontSize: 15 }}>{m.title}</strong>
+              <button type="button" className="bento-row-btn" onClick={() => setRoute('projects')}>
+                <div>
+                  <div className="small" style={{ fontWeight: 600 }}>Projects Studio &amp; My Files</div>
+                  <div className="xs muted">7 capstones + custom local .py CRUD</div>
                 </div>
-                <p className="small secondary" style={{ margin: 0 }}>{m.desc}</p>
+                <ArrowRightIcon size={14} />
+              </button>
+              <button type="button" className="bento-row-btn" onClick={() => setRoute('assessments')}>
+                <div>
+                  <div className="small" style={{ fontWeight: 600 }}>Quizzes &amp; Signed Exams</div>
+                  <div className="xs muted">24 quizzes · 5 exams · AST rubrics</div>
+                </div>
+                <ArrowRightIcon size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="bento-panel">
+            <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Live Stack Status</span>
+            <div className="stack-sm" style={{ flex: 1 }}>
+              <div className="flex-between small" style={{ padding: '7px 0', borderBottom: '1px solid var(--hairline)' }}>
+                <span className="muted">Python Runtime</span>
+                <span className="mono xs badge badge-pass">Pyodide 314</span>
               </div>
-            ))}
-          </div>
-        </section>
+              <div className="flex-between small" style={{ padding: '7px 0', borderBottom: '1px solid var(--hairline)' }}>
+                <span className="muted">AI Tutor API</span>
+                <span className={`mono xs badge ${backendHealth?.aiTutorConfigured ? 'badge-pass' : 'badge-warn'}`}>
+                  {backendHealth?.aiTutorConfigured ? 'Gemini Live' : 'Unconfigured'}
+                </span>
+              </div>
+              <div className="flex-between small" style={{ padding: '7px 0', borderBottom: '1px solid var(--hairline)' }}>
+                <span className="muted">Database</span>
+                <span className={`mono xs badge ${backendHealth ? 'badge-pass' : ''}`}>
+                  {backendHealth ? `SQLite ${backendHealth.sqliteVersion}` : 'Guest Local'}
+                </span>
+              </div>
+              <div className="flex-between small" style={{ padding: '7px 0' }}>
+                <span className="muted">Progress</span>
+                <span className="mono xs tnum">{solvedCount} / {EXERCISES.length} labs</span>
+              </div>
+            </div>
 
-        {/* Bottom Conversion Band */}
-        <section className="landing-cta-band">
-          <div className="stack-sm">
-            <h2 className="section-title" style={{ fontSize: '1.55rem' }}>
-              Start learning visually — free, private, and open.
-            </h2>
-            <p className="small secondary" style={{ margin: 0 }}>
-              Jump straight into the browser workbench as a guest, or create a free account to sync mastery and earn signed exam receipts.
-            </p>
-          </div>
-          <div className="flex-row flex-wrap">
-            {!user && (
-              <button type="button" className="btn btn-primary btn-lg" onClick={() => openAuth('signup')}>
-                Create Free Account
+            {user ? (
+              <button type="button" className="btn" onClick={() => setRoute('account')}>
+                Account: {user.name.split(' ')[0]}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-primary" onClick={() => openAuth('signup')}>
+                Create Free Sync Account
               </button>
             )}
-            <button type="button" className="btn btn-lg" onClick={() => openChapter(1)}>
-              Open Chapter 1
-            </button>
           </div>
         </section>
 
-        <footer className="site-footer">
+        <footer className="site-footer" style={{ marginTop: 36 }}>
           <span>
-            <strong>© 2026 PyLens Studio</strong> · Original interactive Python learning platform &amp; four-lens runtime.
+            <strong>© 2026 PyLens Studio</strong> · Visual Python workbench, tracer, flowchart lab &amp; AI tutor.
           </span>
           <span className="mono tnum">
-            Pyodide 314.0.8 · FastAPI · SQLite {backendHealth?.sqliteVersion ?? '3.50'}
+            Dark &amp; Light themes available in top bar
           </span>
         </footer>
       </div>

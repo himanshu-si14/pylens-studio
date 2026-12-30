@@ -23,6 +23,15 @@ export const useStudioStore = create<StudioState>()(
     }),
     {
       name: 'pylens-studio-v2',
+      version: 3,
+      migrate: (persistedState: unknown, version: number) => {
+        const st = (persistedState ?? {}) as Record<string, unknown>;
+        // One-time visual upgrade migration: adopt the new dark-first developer tool theme
+        if (version < 3) {
+          return { ...st, theme: 'dark' };
+        }
+        return st;
+      },
       partialize: (s) => ({
         chapterId: s.chapterId,
         layoutPreset: s.layoutPreset,

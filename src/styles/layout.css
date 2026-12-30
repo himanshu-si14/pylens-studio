@@ -695,3 +695,309 @@
   border-color: var(--accent-cobalt);
   background: var(--bg-elevated);
 }
+
+/* ── v3 Developer-Tool Shell & Studio Redesign Styles ─────────────── */
+.brand-mark-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-cobalt-border);
+  background: var(--accent-cobalt-soft);
+  color: var(--accent-cobalt);
+  flex-shrink: 0;
+}
+
+.brand-suffix {
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.nav-due-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: var(--accent-cobalt-soft);
+  color: var(--accent-cobalt);
+  border: 1px solid var(--accent-cobalt-border);
+}
+
+.ai-status-pill {
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-lab),
+    background-color var(--dur-fast) var(--ease-lab);
+}
+
+.ai-status-pill:hover {
+  border-color: var(--accent-cobalt);
+  color: var(--ink-primary);
+}
+
+.ai-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  flex-shrink: 0;
+}
+
+.ai-status-pill[data-active="true"] .ai-dot {
+  background: var(--status-success);
+}
+
+.ai-status-pill[data-active="true"] {
+  border-color: rgba(52, 211, 153, 0.35);
+  color: var(--status-success);
+  background: var(--status-success-soft);
+}
+
+/* Precision dot-grid canvas for engineering visualizers */
+.lab-dot-grid {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--lab-dot) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* IDE Bottom Status Bar (26px) */
+.ide-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--statusbar-height);
+  padding: 0 12px;
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--hairline);
+  font-family: var(--font-code);
+  font-size: 11px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ide-status-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ide-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ide-status-item[data-state="completed"],
+.ide-status-item[data-state="ready"] {
+  color: var(--status-success);
+}
+
+.ide-status-item[data-state="running"] {
+  color: var(--accent-cobalt);
+}
+
+.ide-status-item[data-state="failed"],
+.ide-status-item[data-state="error"] {
+  color: var(--status-error);
+}
+
+/* Studio Hero & Embedded IDE Preview Frame */
+.studio-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 36px;
+  align-items: center;
+  padding: 28px 0 38px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (max-width: 960px) {
+  .studio-hero {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding: 18px 0 28px;
+  }
+}
+
+.ide-frame {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.ide-frame-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg-elevated);
+}
+
+.ide-frame-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--hairline);
+  background: var(--bg-surface);
+  font-family: var(--font-code);
+  font-size: 11.5px;
+  color: var(--ink-primary);
+}
+
+.ide-frame-console {
+  border-top: 1px solid var(--hairline);
+  background: var(--bg-sunken);
+  padding: 10px 14px;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--status-success);
+}
+
+/* 7-Stage Interactive Workflow Strip */
+.workflow-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow: hidden;
+  margin-top: 28px;
+}
+
+@media (max-width: 1024px) {
+  .workflow-strip {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .workflow-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.workflow-step-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 12px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-lab),
+    color var(--dur-fast) var(--ease-lab);
+}
+
+.workflow-step-btn:last-child {
+  border-right: 0;
+}
+
+.workflow-step-btn:hover {
+  background: var(--bg-elevated);
+}
+
+.workflow-step-num {
+  font-family: var(--font-code);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--accent-cobalt);
+}
+
+.workflow-step-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.workflow-step-hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+/* Focused 3-column Studio Bento */
+.studio-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  gap: 16px;
+  margin-top: 24px;
+}
+
+@media (max-width: 980px) {
+  .studio-bento {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bento-panel {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bento-row-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-lab),
+    background-color var(--dur-fast) var(--ease-lab);
+}
+
+.bento-row-btn:hover {
+  border-color: var(--accent-cobalt);
+  background: var(--bg-elevated);
+}
+
+@keyframes statusPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.status-dot[data-state="running"],
+.status-dot[data-state="loading"] {
+  animation: statusPulse 1.1s ease-in-out infinite;
+}
+
+.status-dot[data-state="completed"] {
+  background: var(--status-success);
+}
+
+.status-dot[data-state="failed"],
+.status-dot[data-state="timed_out"] {
+  background: var(--status-error);
+}
+
+.status-dot[data-state="cancelled"] {
+  background: var(--status-warn);
+}

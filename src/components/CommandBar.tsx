@@ -2,16 +2,16 @@ import { useEffect, useState } from 'react';
 import { pyodideClient, type RuntimeStatus } from '../runtime/pyodideClient';
 import { useStudioStore } from '../store/useStudioStore';
 import type { RouteView } from '../types/schema';
-import { BrandLensIcon, DatabaseIcon, MoonIcon, SlidersIcon, SunIcon } from './Icons';
+import { BrandLensIcon, MoonIcon, SlidersIcon, SunIcon } from './Icons';
 
 const NAV_ITEMS: Array<{ id: RouteView; label: string }> = [
   { id: 'overview', label: 'Home' },
   { id: 'workbench', label: 'Workbench' },
   { id: 'flowchart', label: 'Flowchart' },
   { id: 'visualizers', label: 'DS & Algo' },
-  { id: 'curriculum', label: 'Curriculum' },
+  { id: 'curriculum', label: 'Learn' },
   { id: 'projects', label: 'Projects' },
-  { id: 'assessments', label: 'Assessments' },
+  { id: 'assessments', label: 'Exams' },
   { id: 'mastery', label: 'Mastery' },
 ];
 
@@ -25,6 +25,7 @@ export function CommandBar() {
   const fsrsCards = useStudioStore((s) => s.fsrsCards);
   const user = useStudioStore((s) => s.user);
   const syncState = useStudioStore((s) => s.syncState);
+  const backendHealth = useStudioStore((s) => s.backendHealth);
 
   const [runtime, setRuntime] = useState<RuntimeStatus>(() => pyodideClient.getStatus());
 
@@ -33,15 +34,15 @@ export function CommandBar() {
   const dueCount = Object.values(fsrsCards).filter((c) => c.dueAt <= Date.now()).length;
 
   const statusLabel =
-    runtime.state === 'ready'
-      ? `CPython ${runtime.pythonVersion ?? '3.14'}`
+    runtime.state === 'ready' || runtime.state === 'completed'
+      ? `Py ${runtime.pythonVersion ?? '3.14'}`
       : runtime.state === 'loading'
-        ? 'Booting…'
+        ? 'Booting'
         : runtime.state === 'running'
-          ? 'Tracing…'
-          : runtime.state === 'error'
+          ? 'Running'
+          : runtime.state === 'error' || runtime.state === 'failed'
             ? 'Error'
-            : 'Pyodide 314';
+            : 'Pyodide';
 
   const initials = user
     ? user.name
@@ -61,11 +62,12 @@ export function CommandBar() {
           onClick={() => setRoute('overview')}
           aria-label="PyLens Studio Home"
         >
-          <BrandLensIcon size={20} />
-          <span>PyLens Studio</span>
+          <span className="brand-mark-box" aria-hidden="true">
+            <BrandLensIcon size={16} />
+          </span>
+          <span>PyLens</span>
+          <span className="brand-suffix desktop-only">Studio</span>
         </button>
-
-        <span className="nav-divider desktop-only" aria-hidden="true" />
 
         <nav className="primary-nav" aria-label="Primary navigation">
           {NAV_ITEMS.map((item) => (
@@ -75,7 +77,7 @@ export function CommandBar() {
               className="nav-tab"
               aria-current={route === item.id ? 'page' : undefined}
               onClick={() => {
-                if (item.id === 'workbench' || item.id === 'projects') {
+                if (item.id === 'workbench' || item.id === 'projects' || item.id === 'flowchart') {
                   pyodideClient.warmup();
                 }
                 setRoute(item.id);
@@ -83,7 +85,7 @@ export function CommandBar() {
             >
               <span>{item.label}</span>
               {item.id === 'mastery' && dueCount > 0 && (
-                <span className="badge badge-cobalt tnum" aria-label={`${dueCount} reviews due`}>
+                <span className="nav-due-dot tnum" aria-label={`${dueCount} reviews due`}>
                   {dueCount}
                 </span>
               )}
@@ -101,37 +103,23 @@ export function CommandBar() {
           <span className="mono">{statusLabel}</span>
         </div>
 
-        <div
-          className="runtime-pill desktop-only"
+        <button
+          type="button"
+          className="runtime-pill desktop-only ai-status-pill"
+          data-active={backendHealth?.aiTutorConfigured ? 'true' : 'false'}
+          onClick={() => {
+            useStudioStore.getState().setProseMode('tutor');
+            setRoute('workbench');
+          }}
           title={
-            syncState === 'synced'
-              ? 'Synced to FastAPI + SQLite database'
-              : syncState === 'offline'
-                ? 'Backend API offline — practicing in local browser storage'
-                : 'Guest mode — sign in to sync across devices'
+            backendHealth?.aiTutorConfigured
+              ? 'Live Gemini AI Tutor connected — click to open in Workbench'
+              : 'AI Tutor not configured'
           }
         >
-          <DatabaseIcon
-            size={13}
-            style={{
-              color:
-                syncState === 'synced'
-                  ? 'var(--status-success)'
-                  : syncState === 'offline'
-                    ? 'var(--status-warn)'
-                    : 'var(--ink-muted)',
-            }}
-          />
-          <span>
-            {syncState === 'synced'
-              ? 'DB Synced'
-              : syncState === 'syncing'
-                ? 'Syncing…'
-                : syncState === 'offline'
-                  ? 'Local'
-                  : 'Guest'}
-          </span>
-        </div>
+          <span className="ai-dot" aria-hidden="true" />
+          <span>{backendHealth?.aiTutorConfigured ? 'AI Live' : 'AI'}</span>
+        </button>
 
         {user ? (
           <button
@@ -166,10 +154,10 @@ export function CommandBar() {
           type="button"
           className="btn btn-icon"
           onClick={toggleTheme}
-          aria-label={theme === 'light' ? 'Switch to dark Instrument Slate theme' : 'Switch to light Mineral Paper theme'}
-          title={theme === 'light' ? 'Instrument Slate (Dark)' : 'Mineral Paper (Light)'}
+          aria-label={theme === 'dark' ? 'Switch to light Mineral Paper theme' : 'Switch to dark Instrument Slate theme'}
+          title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
         >
-          {theme === 'light' ? <MoonIcon size={16} /> : <SunIcon size={16} />}
+          {theme === 'dark' ? <SunIcon size={15} /> : <MoonIcon size={15} />}
         </button>
 
         <button
@@ -177,9 +165,9 @@ export function CommandBar() {
           className="btn btn-icon"
           onClick={() => setSettingsOpen(true)}
           aria-label="Open reading, typography, and workspace settings"
-          title="Lab Preferences"
+          title="Settings"
         >
-          <SlidersIcon size={16} />
+          <SlidersIcon size={15} />
         </button>
       </div>
     </header>

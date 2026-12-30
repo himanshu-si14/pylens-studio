@@ -4,8 +4,8 @@
 
 **Aesthetic:** *Technical Lab Notebook* — calm, precise, high-contrast developer tool paired with approachable editorial learning prose.
 
-- **Light theme (`Mineral Paper`, default):** Neutral crisp off-white canvas (`oklch(0.978 0.004 240)`), pure paper surfaces (`oklch(0.996)`), 1px hairline borders, locked Cobalt-Prussian accent (`oklch(0.405 0.125 255)`).
-- **Dark theme (`Instrument Slate`):** Neutral deep slate canvas (`oklch(0.165 0.012 250)`), elevated graphite panels (`oklch(0.205)` / `oklch(0.248)`), crisp borders, high-contrast neutral ink (`oklch(0.942)`).
+- **Dark theme (`Instrument Slate`, primary default):** Deep charcoal canvas (`#0d1117`), graphite surfaces (`#131822`), elevated panels (`#1a202c`), crisp borders (`#232b38`), high-contrast ink (`#edf2f7`), precision Cobalt accent (`#5c9dff`), and subtle dot-grid lab canvas (`--lab-dot`).
+- **Light theme (`Mineral Paper`, toggleable):** Neutral crisp off-white canvas (`#f5f7fa`), pure paper surfaces (`#ffffff`), hairline borders, deep Cobalt-Prussian accent (`#1d56b3`).
 - **Strict restraint:** Zero drop-shadow soup, zero neon halos, zero excessive gradients, zero glassmorphism, zero emoji icon systems (custom geometric SVG icons in `src/components/Icons.tsx`).
 
 ## 2. Color Tokens (`src/styles/tokens.css`)

@@ -314,7 +314,7 @@ export function VisualizersView() {
               </button>
             </div>
 
-            <div style={{ border: '1px solid var(--hairline-strong)', background: 'var(--bg-surface)', borderRadius: 'var(--radius-sm)', padding: 20, minHeight: 210 }}>
+            <div className="lab-dot-grid" style={{ border: '1px solid var(--hairline-strong)', borderRadius: 'var(--radius-sm)', padding: 20, minHeight: 210 }}>
               {dsKind === 'bst' && renderBstSvg(bstRoot, new Set(highlightNums))}
 
               {dsKind === 'hash' && (
@@ -416,7 +416,7 @@ export function VisualizersView() {
               <span className="badge mono">Space: {meta.space}</span>
             </div>
 
-            <div style={{ border: '1px solid var(--hairline-strong)', background: 'var(--bg-surface)', borderRadius: 'var(--radius-sm)', padding: 20 }}>
+            <div className="lab-dot-grid" style={{ border: '1px solid var(--hairline-strong)', borderRadius: 'var(--radius-sm)', padding: 20 }}>
               <div className="flex-between flex-wrap" style={{ marginBottom: 14 }}>
                 <div className="flex-row flex-wrap">
                   <span className="badge mono tnum">Step {stepIdx + 1} / {steps.length}</span>
