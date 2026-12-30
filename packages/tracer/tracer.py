@@ -572,6 +572,15 @@ def _introspect_sqlite(conn, last_query, prev_tables):
     }
 
 
+_INTERACTIVE_INPUT_CB = None
+
+
+def set_interactive_input_handler(cb):
+    """Register a synchronous JS/host callback `(prompt, stdout_so_far) -> str | None` for live input()."""
+    global _INTERACTIVE_INPUT_CB
+    _INTERACTIVE_INPUT_CB = cb
+
+
 def run_traced_python(source, stdin_lines=None, enable_ast_rewrite=True):
     t0 = time.perf_counter()
     source_lines = source.splitlines()
@@ -583,13 +592,21 @@ def run_traced_python(source, stdin_lines=None, enable_ast_rewrite=True):
 
     def _custom_input(prompt=""):
         nonlocal stdin_idx
-        if prompt:
-            stdout_buf.write(str(prompt))
+        prompt_str = str(prompt) if prompt else ""
+        if prompt_str:
+            stdout_buf.write(prompt_str)
         if stdin_idx < len(stdin_queue):
             val = stdin_queue[stdin_idx]
             stdin_idx += 1
             stdout_buf.write(str(val) + "\n")
             return str(val)
+        if _INTERACTIVE_INPUT_CB is not None:
+            val = _INTERACTIVE_INPUT_CB(prompt_str, stdout_buf.getvalue())
+            if val is None:
+                raise EOFError("Input cancelled by user.")
+            val_str = str(val)
+            stdout_buf.write(val_str + "\n")
+            return val_str
         raise EOFError(
             "EOF when reading input() — add lines in the Stdin Queue below the editor before running."
         )

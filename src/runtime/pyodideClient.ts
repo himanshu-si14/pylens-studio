@@ -12,6 +12,7 @@ export type RuntimeState =
   | 'loading'
   | 'ready'
   | 'running'
+  | 'awaiting_input'
   | 'completed'
   | 'failed'
   | 'cancelled'
@@ -25,9 +26,17 @@ export interface RuntimeStatus {
   crossOriginIsolated: boolean;
 }
 
+export interface LiveInputRequest {
+  requestId: number | null;
+  prompt: string;
+  stdoutSoFar: string;
+}
+
 type StatusListener = (status: RuntimeStatus) => void;
+type InputListener = (req: LiveInputRequest | null) => void;
 
 const DEFAULT_RUN_TIMEOUT_MS = 15_000;
+const INPUT_MAX_BYTES = 8192;
 
 class PyodideClient {
   private worker: Worker | null = null;
@@ -37,15 +46,26 @@ class PyodideClient {
     crossOriginIsolated: typeof self !== 'undefined' && Boolean(self.crossOriginIsolated),
   };
   private listeners = new Set<StatusListener>();
+  private inputListeners = new Set<InputListener>();
+  private activeInput: LiveInputRequest | null = null;
   private reqSeq = 1;
   private inFlight = 0;
   private pending = new Map<
     number,
-    { resolve: (val: unknown) => void; reject: (err: Error) => void; timer?: number }
+    {
+      resolve: (val: unknown) => void;
+      reject: (err: Error) => void;
+      timer?: number;
+      timeoutMs?: number;
+    }
   >();
   private pendingFiles = new Map<string, string>();
   private interruptArray: Uint8Array | null = null;
   private interruptBuffer: SharedArrayBuffer | null = null;
+  private inputCtrlBuffer: SharedArrayBuffer | null = null;
+  private inputCtrlArray: Int32Array | null = null;
+  private inputDataBuffer: SharedArrayBuffer | null = null;
+  private inputDataArray: Uint8Array | null = null;
   private readyPromise: Promise<void> | null = null;
   private readyResolve: (() => void) | null = null;
   private readyReject: ((err: Error) => void) | null = null;
@@ -57,6 +77,12 @@ class PyodideClient {
     return () => this.listeners.delete(listener);
   }
 
+  subscribeInput(listener: InputListener): () => void {
+    this.inputListeners.add(listener);
+    listener(this.activeInput);
+    return () => this.inputListeners.delete(listener);
+  }
+
   getStatus(): RuntimeStatus {
     return this.status;
   }
@@ -66,7 +92,56 @@ class PyodideClient {
     for (const l of this.listeners) l(this.status);
   }
 
+  private setActiveInput(req: LiveInputRequest | null) {
+    this.activeInput = req;
+    for (const l of this.inputListeners) l(req);
+  }
+
+  private armRunTimer(requestId: number) {
+    const entry = this.pending.get(requestId);
+    if (!entry || !entry.timeoutMs) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = window.setTimeout(() => {
+      if (!this.pending.has(requestId)) return;
+      this.resetWorker('timed_out', `Execution timed out after ${Math.round(entry.timeoutMs! / 1000)}s.`);
+    }, entry.timeoutMs);
+  }
+
+  private pauseAllRunTimers() {
+    for (const [, p] of this.pending) {
+      if (p.timer) {
+        clearTimeout(p.timer);
+        p.timer = undefined;
+      }
+    }
+  }
+
+  submitInput(value: string) {
+    if (!this.inputCtrlArray || !this.inputDataArray || !this.activeInput) return;
+    const reqId = this.activeInput.requestId;
+    const encoded = new TextEncoder().encode(value).subarray(0, INPUT_MAX_BYTES);
+    this.inputDataArray.fill(0);
+    this.inputDataArray.set(encoded, 0);
+    Atomics.store(this.inputCtrlArray, 1, encoded.byteLength);
+    Atomics.store(this.inputCtrlArray, 0, 1);
+    Atomics.notify(this.inputCtrlArray, 0, 1);
+    this.setActiveInput(null);
+    this.setStatus({ state: 'running', detail: 'Resuming Python execution…' });
+    if (reqId !== null) this.armRunTimer(reqId);
+  }
+
+  cancelInput() {
+    if (!this.inputCtrlArray || !this.activeInput) return;
+    const reqId = this.activeInput.requestId;
+    Atomics.store(this.inputCtrlArray, 0, 2);
+    Atomics.notify(this.inputCtrlArray, 0, 1);
+    this.setActiveInput(null);
+    this.setStatus({ state: 'cancelled', detail: 'Input cancelled.' });
+    if (reqId !== null) this.armRunTimer(reqId);
+  }
+
   private rejectAllPending(reason: string) {
+    this.setActiveInput(null);
     for (const [, p] of this.pending) {
       if (p.timer) clearTimeout(p.timer);
       p.reject(new Error(reason));
@@ -88,9 +163,17 @@ class PyodideClient {
     if (typeof SharedArrayBuffer !== 'undefined' && self.crossOriginIsolated) {
       this.interruptBuffer = new SharedArrayBuffer(1);
       this.interruptArray = new Uint8Array(this.interruptBuffer);
+      this.inputCtrlBuffer = new SharedArrayBuffer(8); // 2 x Int32
+      this.inputCtrlArray = new Int32Array(this.inputCtrlBuffer);
+      this.inputDataBuffer = new SharedArrayBuffer(INPUT_MAX_BYTES);
+      this.inputDataArray = new Uint8Array(this.inputDataBuffer);
     } else {
       this.interruptBuffer = null;
       this.interruptArray = null;
+      this.inputCtrlBuffer = null;
+      this.inputCtrlArray = null;
+      this.inputDataBuffer = null;
+      this.inputDataArray = null;
     }
 
     this.workerReady = false;
@@ -127,7 +210,20 @@ class PyodideClient {
         return;
       }
 
+      if (msg.type === 'input-request') {
+        // Pause run timeout watchdog while waiting for human input
+        this.pauseAllRunTimers();
+        this.setActiveInput({
+          requestId: msg.requestId ?? null,
+          prompt: String(msg.prompt ?? ''),
+          stdoutSoFar: String(msg.stdoutSoFar ?? ''),
+        });
+        this.setStatus({ state: 'awaiting_input', detail: 'Waiting for user input()…' });
+        return;
+      }
+
       if (msg.type === 'result' || msg.type === 'qa-result' || msg.type === 'flowchart-result') {
+        this.setActiveInput(null);
         const entry = this.pending.get(msg.requestId);
         if (!entry) return;
         if (entry.timer) clearTimeout(entry.timer);
@@ -174,6 +270,8 @@ class PyodideClient {
       type: 'init',
       datasets: MOUNTED_DATASETS,
       interruptBuffer: this.interruptBuffer ?? undefined,
+      inputCtrlBuffer: this.inputCtrlBuffer ?? undefined,
+      inputDataBuffer: this.inputDataBuffer ?? undefined,
     });
   }
 
@@ -204,15 +302,16 @@ class PyodideClient {
   }
 
   interrupt() {
+    if (this.activeInput && this.inputCtrlArray) {
+      this.cancelInput();
+    }
     if (this.interruptArray) {
-      // SIGINT = 2 fires KeyboardInterrupt inside Pyodide immediately
       this.interruptArray[0] = 2;
       this.setStatus({ state: 'cancelled', detail: 'Interrupt signal sent (SIGINT).' });
       setTimeout(() => {
         if (this.interruptArray) this.interruptArray[0] = 0;
       }, 400);
     } else {
-      // Tier 2 fallback: terminate worker and swap in fresh standby worker
       this.resetWorker('cancelled', 'Execution cancelled — worker restarted.');
     }
   }
@@ -240,21 +339,19 @@ class PyodideClient {
     await this.ensureBooted();
     if (!this.worker) throw new Error('Pyodide worker unavailable');
     if (this.interruptArray) this.interruptArray[0] = 0;
+    if (this.inputCtrlArray) Atomics.store(this.inputCtrlArray, 0, 0);
 
     const requestId = this.reqSeq++;
     this.inFlight += 1;
     this.setStatus({ state: 'running', detail: 'Tracing Python execution…' });
 
     const promise = new Promise<ExecutionResult>((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        if (!this.pending.has(requestId)) return;
-        this.resetWorker('timed_out', `Execution timed out after ${Math.round(timeoutMs / 1000)}s.`);
-      }, timeoutMs);
       this.pending.set(requestId, {
         resolve: resolve as (v: unknown) => void,
         reject,
-        timer,
+        timeoutMs,
       });
+      this.armRunTimer(requestId);
     });
 
     this.worker.postMessage({
@@ -311,15 +408,12 @@ class PyodideClient {
     const requestId = this.reqSeq++;
     this.inFlight += 1;
     const promise = new Promise<QaRunResult>((resolve, reject) => {
-      const timer = window.setTimeout(() => {
-        if (!this.pending.has(requestId)) return;
-        this.resetWorker('timed_out', 'QA suite execution timed out.');
-      }, DEFAULT_RUN_TIMEOUT_MS);
       this.pending.set(requestId, {
         resolve: resolve as (v: unknown) => void,
         reject,
-        timer,
+        timeoutMs: DEFAULT_RUN_TIMEOUT_MS,
       });
+      this.armRunTimer(requestId);
     });
 
     this.worker.postMessage({

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { pyodideClient } from '../../runtime/pyodideClient';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { ExecutionResult, FlowchartResult } from '../../types/schema';
-import { PlayIcon } from '../../components/Icons';
+import { PlayIcon, StopIcon } from '../../components/Icons';
+import { LiveInputPrompt } from '../../components/LiveInputPrompt';
 import { CodeEditorPane } from '../workbench/CodeEditorPane';
 import { FlowchartCanvas } from './FlowchartCanvas';
 
@@ -32,10 +33,14 @@ export function FlowchartLab() {
   const [loading, setLoading] = useState(false);
   const [jumpSignal, setJumpSignal] = useState<{ line: number; seq: number } | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [awaitingInput, setAwaitingInput] = useState(false);
+
+  useEffect(() => pyodideClient.subscribeInput((req) => setAwaitingInput(Boolean(req))), []);
 
   const handleGenerate = async (alsoRun = false) => {
     setLoading(true);
     setErrMsg(null);
+    if (alsoRun) setExec(null);
     try {
       const fc = await pyodideClient.buildFlowchart(code);
       setChart(fc);
@@ -82,10 +87,21 @@ export function FlowchartLab() {
           <button type="button" className="btn btn-sm" disabled={loading} onClick={() => handleGenerate(false)}>
             Generate Flowchart
           </button>
-          <button type="button" className="btn btn-primary btn-sm" disabled={loading} onClick={() => handleGenerate(true)}>
-            <PlayIcon size={12} />
-            <span>Generate &amp; Highlight Run</span>
-          </button>
+          {loading ? (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => pyodideClient.interrupt()}
+            >
+              <StopIcon size={12} />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => handleGenerate(true)}>
+              <PlayIcon size={12} />
+              <span>Generate &amp; Highlight Run</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -113,18 +129,27 @@ export function FlowchartLab() {
             onRunHotkey={() => handleGenerate(true)}
             jumpToLine={jumpSignal}
           />
-          {exec && (
+          {(exec || awaitingInput || loading) && (
             <div className="console-drawer">
               <div className="console-header">
                 <span className="eyebrow">Run Output</span>
-                <span className={`badge ${exec.ok ? 'badge-pass' : 'badge-fail'}`}>
-                  {exec.ok ? `OK · ${exec.durationMs}ms` : 'ERROR'}
-                </span>
+                {awaitingInput ? (
+                  <span className="badge badge-cobalt">Waiting for input()</span>
+                ) : loading ? (
+                  <span className="badge">Running…</span>
+                ) : exec ? (
+                  <span className={`badge ${exec.ok ? 'badge-pass' : 'badge-fail'}`}>
+                    {exec.ok ? `OK · ${exec.durationMs}ms` : 'ERROR'}
+                  </span>
+                ) : null}
               </div>
               <div className="console-body">
-                <pre className={exec.ok ? 'stdout-pre' : 'traceback-pre'}>
-                  {exec.ok ? exec.stdout || '(no output)' : exec.error?.traceback}
-                </pre>
+                <LiveInputPrompt />
+                {exec && (
+                  <pre className={exec.ok ? 'stdout-pre' : 'traceback-pre'}>
+                    {exec.ok ? exec.stdout || '(no output)' : exec.error?.traceback}
+                  </pre>
+                )}
               </div>
             </div>
           )}

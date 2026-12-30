@@ -5,11 +5,17 @@ import PYLENS_TRACER_PY from '../../packages/tracer/tracer.py?raw';
 let pyodide: PyodideInterface | null = null;
 let ready = false;
 let initializing: Promise<void> | null = null;
+let activeRequestId: number | null = null;
+let interruptView: Uint8Array | null = null;
+let inputCtrlView: Int32Array | null = null;
+let inputDataView: Uint8Array | null = null;
 
 interface InitMessage {
   type: 'init';
   datasets: Record<string, string>;
   interruptBuffer?: SharedArrayBuffer;
+  inputCtrlBuffer?: SharedArrayBuffer;
+  inputDataBuffer?: SharedArrayBuffer;
 }
 
 interface RunMessage {
@@ -43,7 +49,43 @@ interface FlowchartMessage {
 
 type WorkerInbound = InitMessage | RunMessage | QaMessage | WriteFileMessage | FlowchartMessage;
 
-async function ensurePyodide(datasets: Record<string, string>, interruptBuffer?: SharedArrayBuffer) {
+function waitForInteractiveInput(promptText: string, stdoutSoFar: string): string | null {
+  if (!inputCtrlView || !inputDataView) return null;
+
+  Atomics.store(inputCtrlView, 0, 0);
+  Atomics.store(inputCtrlView, 1, 0);
+
+  self.postMessage({
+    type: 'input-request',
+    requestId: activeRequestId,
+    prompt: promptText,
+    stdoutSoFar,
+  });
+
+  // Block worker thread in 150ms slices so SIGINT interrupts respond immediately
+  const decoder = new TextDecoder();
+  while (true) {
+    if (interruptView && interruptView[0] === 2) {
+      Atomics.store(inputCtrlView, 0, 0);
+      return null;
+    }
+    const signal = Atomics.load(inputCtrlView, 0);
+    if (signal === 1) {
+      const byteLen = Math.min(inputDataView.byteLength, Math.max(0, Atomics.load(inputCtrlView, 1)));
+      const copy = new Uint8Array(byteLen);
+      copy.set(inputDataView.subarray(0, byteLen));
+      Atomics.store(inputCtrlView, 0, 0);
+      return decoder.decode(copy);
+    }
+    if (signal === 2) {
+      Atomics.store(inputCtrlView, 0, 0);
+      return null;
+    }
+    Atomics.wait(inputCtrlView, 0, 0, 150);
+  }
+}
+
+async function ensurePyodide(msg: InitMessage) {
   if (ready && pyodide) return;
   if (initializing) return initializing;
 
@@ -53,19 +95,28 @@ async function ensurePyodide(datasets: Record<string, string>, interruptBuffer?:
       indexURL: `${self.location.origin}/pyodide/`,
     });
 
-    if (interruptBuffer) {
+    if (msg.interruptBuffer) {
+      interruptView = new Uint8Array(msg.interruptBuffer);
       try {
-        pyodide.setInterruptBuffer(new Uint8Array(interruptBuffer));
+        pyodide.setInterruptBuffer(interruptView);
       } catch {
         // Fallback: worker termination handles interruption
       }
+    }
+
+    if (msg.inputCtrlBuffer && msg.inputDataBuffer) {
+      inputCtrlView = new Int32Array(msg.inputCtrlBuffer);
+      inputDataView = new Uint8Array(msg.inputDataBuffer);
+    } else {
+      inputCtrlView = null;
+      inputDataView = null;
     }
 
     try { pyodide.FS.mkdir('/data'); } catch { /* exists */ }
     try { pyodide.FS.mkdir('/workspace'); } catch { /* exists */ }
 
     const encoder = new TextEncoder();
-    for (const [name, content] of Object.entries(datasets)) {
+    for (const [name, content] of Object.entries(msg.datasets)) {
       const encoded = encoder.encode(content);
       pyodide.FS.writeFile(`/data/${name}`, encoded);
       pyodide.FS.writeFile(`/workspace/${name}`, encoded);
@@ -73,6 +124,12 @@ async function ensurePyodide(datasets: Record<string, string>, interruptBuffer?:
     pyodide.FS.chdir('/workspace');
 
     await pyodide.runPythonAsync(PYLENS_TRACER_PY);
+
+    // Register synchronous SharedArrayBuffer interactive input() bridge when supported
+    if (inputCtrlView && inputDataView) {
+      pyodide.globals.set('_pylens_js_input_cb', waitForInteractiveInput);
+      pyodide.runPython('set_interactive_input_handler(_pylens_js_input_cb)');
+    }
 
     ready = true;
     self.postMessage({
@@ -99,7 +156,7 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
 
   if (msg.type === 'init') {
     try {
-      await ensurePyodide(msg.datasets, msg.interruptBuffer);
+      await ensurePyodide(msg);
     } catch {
       // Error already posted
     }
@@ -129,6 +186,7 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
   }
 
   if (msg.type === 'run') {
+    activeRequestId = msg.requestId;
     try {
       pyodide.globals.set('_pylens_req_src', msg.code);
       pyodide.globals.set('_pylens_req_stdin', msg.stdinLines);
@@ -147,6 +205,8 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
         requestId: msg.requestId,
         error: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      activeRequestId = null;
     }
     return;
   }

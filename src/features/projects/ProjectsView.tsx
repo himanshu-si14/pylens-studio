@@ -11,6 +11,7 @@ import { pyodideClient } from '../../runtime/pyodideClient';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { ExecutionResult } from '../../types/schema';
 import { PlayIcon, StopIcon, TableIcon, UploadIcon } from '../../components/Icons';
+import { LiveInputPrompt } from '../../components/LiveInputPrompt';
 import { CodeEditorPane } from '../workbench/CodeEditorPane';
 
 function computePageRank(damping: number, iterations: number) {
@@ -751,14 +752,19 @@ export function ProjectsView() {
             onRunHotkey={runProjectScript}
           />
           <div className="console-drawer">
-            <div className="eyebrow" style={{ marginBottom: 4 }}>Script Output</div>
-            {runOut ? (
-              <pre className={runOut.ok ? 'stdout-pre' : 'traceback-pre'}>
-                {runOut.ok ? runOut.stdout || '(done)' : runOut.error?.traceback}
-              </pre>
-            ) : (
-              <p className="xs muted" style={{ margin: 0 }}>Click <strong>Run</strong> to execute this project script live in Pyodide 314.</p>
-            )}
+            <div className="console-header">
+              <span className="eyebrow">Script Output</span>
+            </div>
+            <div className="console-body">
+              <LiveInputPrompt />
+              {runOut ? (
+                <pre className={runOut.ok ? 'stdout-pre' : 'traceback-pre'}>
+                  {runOut.ok ? runOut.stdout || '(done)' : runOut.error?.traceback}
+                </pre>
+              ) : (
+                <p className="xs muted" style={{ margin: 0 }}>Click <strong>Run</strong> to execute this project script live in Pyodide 314.</p>
+              )}
+            </div>
           </div>
         </section>
 

@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MOUNTED_DATASETS } from '../../data/datasets';
 import { getFriendlyExplanation, normalizeErrorFamily } from '../../runtime/friendlyErrors';
+import { pyodideClient } from '../../runtime/pyodideClient';
 import { getUnscaffoldingStage } from '../../services/pfa';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { ExecutionResult } from '../../types/schema';
 import { AlertIcon, CheckIcon } from '../../components/Icons';
+import { LiveInputPrompt } from '../../components/LiveInputPrompt';
 
 interface Props {
   result: ExecutionResult | null;
@@ -17,6 +19,10 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
   const [tab, setTab] = useState<'output' | 'stdin' | 'files'>('output');
   const [expandedHint, setExpandedHint] = useState(false);
   const errorMastery = useStudioStore((s) => s.errorMastery);
+
+  useEffect(() => pyodideClient.subscribeInput((req) => {
+    if (req) setTab('output');
+  }), []);
 
   const err = result?.error;
   const family = err ? normalizeErrorFamily(err.type) : null;
@@ -72,6 +78,7 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
 
       {tab === 'output' && (
         <div className="stack-sm">
+          <LiveInputPrompt />
           {!result && (
             <p className="xs muted" style={{ margin: 0 }}>
               Press <strong>Run &amp; Trace</strong> (or <kbd>Ctrl+Enter</kbd>) to execute inside Pyodide 314 (CPython 3.14 WebAssembly).

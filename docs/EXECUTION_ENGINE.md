@@ -25,11 +25,12 @@ IDLE → LOADING → READY → RUNNING → COMPLETED / FAILED / CANCELLED / TIME
 - **Pre-ready virtual filesystem queue:** Calls to `writeFile(name, content)` before initialization completes are buffered in `pendingFiles` and flushed automatically when the worker signals `ready`.
 - **Per-run timeout watchdog:** Every run/QA call carries a `15s` timeout (`8s` for Flowchart AST parsing). Timeout cleanly terminates and respawns the worker with state `timed_out`.
 
-## 3. Input (`input()`) Handling & Limitations
+## 3. Input (`input()`) Handling
 
-Pyodide executes synchronously inside the worker. Currently, `input()` consumes lines supplied up-front in the **Stdin Queue** tab (`ConsoleErrors.tsx`).
+PyLens Studio supports **both** real interactive terminal `input()` and batch Stdin Queue lines:
 
-- **Limitation documented honestly:** True interactive mid-execution pause/resume modal `input()` prompts are **not** currently wired over `Atomics.wait`. The UI explicitly labels the queue *"Lines supplied sequentially to `input()` calls (one per line)"* rather than pretending a fake prompt interacts live.
+- **Interactive `input()` (default when cross-origin isolated):** Uses `SharedArrayBuffer` + `Atomics.wait()` inside the Pyodide Web Worker (`src/runtime/pyodide.worker.ts`) wired to `set_interactive_input_handler()` in `packages/tracer/tracer.py`. When Python calls `input(prompt)`, the console renders `<LiveInputPrompt />`, pauses the `15s` execution watchdog, resumes CPython immediately on Enter, echoes the value to `stdout`, and cancels cleanly with `EOFError`/`KeyboardInterrupt` on **Cancel** or **Stop**.
+- **Pre-queued Stdin fallback:** If lines are provided in the **Stdin Queue** tab (or if a browser lacks `SharedArrayBuffer` / cross-origin isolation), `input()` consumes queued lines sequentially before raising `EOFError`.
 
 ## 4. AST Flowchart RPC
 

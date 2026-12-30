@@ -113,3 +113,39 @@ def test_flowchart_rejects_syntax_error_honestly():
     assert fc["nodes"] == []
     assert fc["edges"] == []
     assert "SyntaxError" in fc["error"]
+
+
+def test_interactive_input_handler_roundtrip_and_cancel():
+    code = (
+        "hours = 46\n"
+        "rate = 12\n"
+        "pay = 40 * rate + (hours - 40) * rate * 1.5\n"
+        "print('Pay:', pay)\n"
+        "number = int(input('Enter: '))\n"
+        "print('Number:', number)\n"
+    )
+    seen = []
+
+    def _fake_prompt(prompt, stdout_so_far):
+        seen.append((prompt, stdout_so_far))
+        return "42"
+
+    tracer.set_interactive_input_handler(_fake_prompt)
+    try:
+        res = json.loads(tracer.run_traced_python(code, [], False))
+    finally:
+        tracer.set_interactive_input_handler(None)
+
+    assert res["ok"] is True
+    assert seen and seen[0][0] == "Enter: " and "Pay: 588.0" in seen[0][1]
+    assert "Number: 42" in res["stdout"]
+
+    # Cancelling input returns None and raises EOFError cleanly
+    tracer.set_interactive_input_handler(lambda _p, _s: None)
+    try:
+        cancelled = json.loads(tracer.run_traced_python("x = input('Name: ')\n", [], False))
+    finally:
+        tracer.set_interactive_input_handler(None)
+    assert cancelled["ok"] is False
+    assert cancelled["error"]["type"] == "EOFError"
+    assert "cancelled" in cancelled["error"]["message"].lower()
