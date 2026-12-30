@@ -3,6 +3,8 @@
 export type RouteView =
   | 'overview'
   | 'workbench'
+  | 'flowchart'
+  | 'visualizers'
   | 'curriculum'
   | 'projects'
   | 'assessments'
@@ -494,6 +496,30 @@ export interface RetreatSnapshot {
   label: string;
   createdAt: number;
   errorType?: string;
+}
+
+export interface FlowchartNode {
+  id: string;
+  kind: 'start' | 'end' | 'process' | 'io' | 'call' | 'decision' | 'loop' | 'jump' | 'return' | 'function';
+  label: string;
+  line: number;
+  endLine: number;
+}
+
+export interface FlowchartEdge {
+  id: string;
+  from: string;
+  to: string;
+  label: string;
+}
+
+export interface FlowchartResult {
+  ok: boolean;
+  error?: string;
+  errorLine?: number;
+  nodes: FlowchartNode[];
+  edges: FlowchartEdge[];
+  warnings: string[];
 }
 
 export interface QaRunResult {

@@ -40,6 +40,7 @@ export function WorkbenchView() {
   const recordEffort = useStudioStore((s) => s.recordEffort);
   const recordErrorOutcome = useStudioStore((s) => s.recordErrorOutcome);
   const markExerciseSolved = useStudioStore((s) => s.markExerciseSolved);
+  const pushToast = useStudioStore((s) => s.pushToast);
   const user = useStudioStore((s) => s.user);
 
   const chapter = getChapter(chapterId);
@@ -74,8 +75,15 @@ export function WorkbenchView() {
   const [rescueOpen, setRescueOpen] = useState(false);
   const [testBanner, setTestBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [draggingSplit, setDraggingSplit] = useState<0 | 1 | null>(null);
+  const [selectedCode, setSelectedCode] = useState('');
+  const [wordWrap, setWordWrap] = useState(false);
+  const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
+  const [execState, setExecState] = useState<'idle' | 'running' | 'completed' | 'failed' | 'cancelled'>('idle');
 
   const shellRef = useRef<HTMLDivElement>(null);
+  const runSeqRef = useRef(0);
+  const activeWsRef = useRef(workspaceKey);
+  activeWsRef.current = workspaceKey;
 
   // Warm Pyodide worker automatically when entering Workbench
   useEffect(() => {
@@ -97,14 +105,48 @@ export function WorkbenchView() {
     return () => window.clearInterval(id);
   }, [playing, result]);
 
-  // Reset transient trace when switching workspace
+  // Reset transient trace and invalidate any in-flight stale run when switching workspace (BUG-002)
   useEffect(() => {
+    runSeqRef.current += 1;
+    setRunning(false);
     setPlaying(false);
     setResult(null);
     setStepIdx(0);
     setTestBanner(null);
     setRescueOpen(false);
+    setSelectedCode('');
+    setExecState('idle');
   }, [workspaceKey]);
+
+  // Wire promised debugger transport keyboard shortcuts (←, →, Space) outside editors/inputs (BUG-003)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable ||
+          Boolean(target.closest('.cm-editor')));
+      if (inEditable || !result || result.steps.length === 0) return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setPlaying(false);
+        setStepIdx((cur) => Math.max(0, cur - 1));
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setPlaying(false);
+        setStepIdx((cur) => Math.min(result.steps.length - 1, cur + 1));
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [result]);
 
   // Keyboard-operable pane resize pointer tracking
   useEffect(() => {
@@ -136,14 +178,19 @@ export function WorkbenchView() {
   }, [draggingSplit, paneRatios, setPaneRatios]);
 
   const handleRun = async () => {
+    const myRunId = ++runSeqRef.current;
+    const myWsKey = workspaceKey;
     setRunning(true);
+    setExecState('running');
     setPlaying(false);
     setTestBanner(null);
     const stdinLines = stdinText.length > 0 ? stdinText.split('\n') : [];
     try {
       const exec = await pyodideClient.runPython(code, stdinLines, true);
+      if (runSeqRef.current !== myRunId || activeWsRef.current !== myWsKey) return;
       setResult(exec);
-      setStepIdx(exec.steps.length > 0 ? 0 : 0);
+      setStepIdx(0);
+      setExecState(exec.ok ? 'completed' : 'failed');
       recordEffort(activeExercise?.id ?? `ch-${chapter.chapterId}`, { ranCode: true });
 
       if (exec.ok) {
@@ -212,6 +259,8 @@ export function WorkbenchView() {
         }
       }
     } catch (err) {
+      if (runSeqRef.current !== myRunId || activeWsRef.current !== myWsKey) return;
+      setExecState('failed');
       setResult({
         ok: false,
         engine: 'pyodide-314',
@@ -232,8 +281,22 @@ export function WorkbenchView() {
         },
       });
     } finally {
-      setRunning(false);
+      if (runSeqRef.current === myRunId && activeWsRef.current === myWsKey) {
+        setRunning(false);
+      }
     }
+  };
+
+  const handleDownloadPy = () => {
+    const fname = activeExercise ? `${activeExercise.id}.py` : `pylens_ch${chapter.chapterId}.py`;
+    const blob = new Blob([code], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast(`Downloaded ${fname}`, 'success');
   };
 
   const handleLoadSnippet = (nextCode: string, lens?: 'A' | 'B' | 'C' | 'D', nextStdin?: string) => {
@@ -330,10 +393,15 @@ export function WorkbenchView() {
             <button
               type="button"
               className="btn btn-danger btn-sm"
-              onClick={() => pyodideClient.interrupt()}
+              onClick={() => {
+                runSeqRef.current += 1;
+                setRunning(false);
+                setExecState('cancelled');
+                pyodideClient.interrupt();
+              }}
             >
               <StopIcon size={12} />
-              <span>Interrupt</span>
+              <span>Stop</span>
             </button>
           ) : (
             <button
@@ -346,6 +414,9 @@ export function WorkbenchView() {
               <span>Run &amp; Trace</span>
             </button>
           )}
+          <span className="badge mono xs" aria-live="polite">
+            {execState}
+          </span>
         </div>
       </div>
 
@@ -380,8 +451,15 @@ export function WorkbenchView() {
             chapter={chapter}
             activeExercise={activeExercise}
             code={code}
+            selectedCode={selectedCode}
+            executionStatus={execState}
+            currentStep={currentStep}
             lastResult={result}
             onLoadSnippet={handleLoadSnippet}
+            onApplySuggestedCode={(next) => {
+              setDraftCode(workspaceKey, next);
+              pushToast('Applied AI Tutor suggestion to editor.', 'success');
+            }}
           />
         </div>
 
@@ -413,7 +491,7 @@ export function WorkbenchView() {
                 ? `Rung ${activeRung} · ${activeExercise.title}`
                 : `main.py · Ch ${chapter.chapterId}`}
             </span>
-            <div className="flex-row">
+            <div className="flex-row flex-wrap">
               {activeExercise && activeRung === 3 && (
                 <button
                   type="button"
@@ -423,15 +501,31 @@ export function WorkbenchView() {
                   {rescueOpen ? 'Hide Parsons Rescue' : 'Parsons Rescue'}
                 </button>
               )}
-              {activeExercise && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => setDraftCode(workspaceKey, defaultSource)}
-                >
-                  Reset
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                aria-pressed={wordWrap}
+                onClick={() => setWordWrap((w) => !w)}
+              >
+                {wordWrap ? 'Wrap: On' : 'Wrap: Off'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={handleDownloadPy}
+              >
+                Download .py
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => {
+                  setDraftCode(workspaceKey, defaultSource);
+                  pushToast('Reset editor to starter code.', 'info');
+                }}
+              >
+                Reset
+              </button>
             </div>
           </div>
 
@@ -496,7 +590,10 @@ export function WorkbenchView() {
                   step={currentStep}
                   errorLine={result?.error?.line ?? null}
                   keywordMode={keywordMode}
+                  wordWrap={wordWrap}
                   onRunHotkey={handleRun}
+                  onSelectionChange={setSelectedCode}
+                  jumpToLine={jumpToLine}
                 />
               )}
 
@@ -568,6 +665,10 @@ export function WorkbenchView() {
             whylineOpen={whylineOpen}
             onToggleWhyline={() => setWhylineOpen((v) => !v)}
             onJumpToStep={(idx) => setStepIdx(idx)}
+            onJumpToSourceLine={(line) => {
+              setJumpToLine({ line, seq: Date.now() });
+              setMobilePane('code');
+            }}
           />
         </div>
       </div>

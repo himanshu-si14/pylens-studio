@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CHAPTERS } from '../../data/chapters';
 import { useStudioStore } from '../../store/useStudioStore';
 import { AlertIcon, BrandLensIcon, CheckIcon, DatabaseIcon, LockIcon } from '../../components/Icons';
 
@@ -82,10 +83,10 @@ export function AuthView() {
 
             <ul className="stack-sm" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
               {[
-                'Automatic PFA Knowledge Component mastery tracking across 27 skills',
+                `Automatic PFA Knowledge Component mastery tracking across ${CHAPTERS.reduce((n, c) => n + c.kcs.length, 0)} skills`,
                 'Persistent FSRS review schedules with per-repetition seed rotation',
                 'Retreat Snapshot Rail code checkpoints & editor drafts saved in SQLite',
-                'Server-side summative grading with AST rubric checks & signed receipts',
+                'Hybrid exam grading (Pyodide 314 WASM + AST rubrics & signed receipts)',
                 'Passwords hashed with scrypt + random salt; HttpOnly session cookies',
               ].map((item) => (
                 <li key={item} className="flex-row" style={{ alignItems: 'flex-start', gap: 10 }}>

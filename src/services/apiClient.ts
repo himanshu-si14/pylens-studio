@@ -47,6 +47,7 @@ export interface ExamReceiptRecord {
   ast_passed: number;
   stdout_preview: string;
   signature: string;
+  execution_mode?: string;
   created_at: number;
 }
 
@@ -69,7 +70,28 @@ export interface HealthInfo {
   engine: string;
   sqliteVersion: string;
   dbFile: string;
+  signingSecretConfigured?: boolean;
+  aiTutorConfigured?: boolean;
   stats: { users: number; submissions: number; examReceipts: number };
+}
+
+export interface TutorStatusInfo {
+  configured: boolean;
+  provider: string | null;
+  model: string | null;
+  modes: Array<{ id: string; label: string }>;
+  requiredEnvVars: string[];
+}
+
+export interface TutorReply {
+  ok: boolean;
+  provider: string;
+  model: string;
+  mode: string;
+  summary: string;
+  explanation: string;
+  steps: string[];
+  suggestedCode: string | null;
 }
 
 const TOKEN_KEY = 'pylens-auth-token';
@@ -107,7 +129,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = (data as { detail?: string }).detail ?? `Request failed (${res.status})`;
+    const rawDetail = (data as { detail?: unknown }).detail;
+    const detail =
+      typeof rawDetail === 'string'
+        ? rawDetail
+        : rawDetail && typeof rawDetail === 'object' && 'message' in rawDetail
+          ? String((rawDetail as { message: unknown }).message)
+          : `Request failed (${res.status})`;
     throw new Error(detail);
   }
   return data as T;
@@ -232,7 +260,12 @@ export const apiClient = {
     });
   },
 
-  async submitExam(examId: string, code: string, mcqAnswers: Record<string, string>): Promise<{
+  async submitExam(
+    examId: string,
+    code: string,
+    mcqAnswers: Record<string, string>,
+    clientProof?: { clientStdout: string; clientOk: boolean }
+  ): Promise<{
     ok: boolean;
     examId: string;
     mcqCorrect: number;
@@ -241,13 +274,43 @@ export const apiClient = {
     astPassed: boolean;
     astNotes: string[];
     stdout: string;
+    serverExecuted?: boolean;
+    executionMode?: string;
     receiptId: string;
     signature: string;
     gradedAt: number;
   }> {
     return request(`/api/assessments/${encodeURIComponent(examId)}/submit`, {
       method: 'POST',
-      body: JSON.stringify({ code, mcqAnswers }),
+      body: JSON.stringify({
+        code,
+        mcqAnswers,
+        ...(clientProof ?? {}),
+      }),
+    });
+  },
+
+  async tutorStatus(): Promise<TutorStatusInfo> {
+    return request<TutorStatusInfo>('/api/tutor/status');
+  },
+
+  async askTutor(payload: {
+    mode: string;
+    level: 'beginner' | 'intermediate' | 'advanced';
+    code: string;
+    selectedCode?: string;
+    compareCode?: string;
+    question?: string;
+    executionStatus: string;
+    currentLine?: number | null;
+    stdout?: string;
+    traceback?: string;
+    variableSnapshot?: Array<Record<string, unknown>>;
+    callStack?: string[];
+  }): Promise<TutorReply> {
+    return request<TutorReply>('/api/tutor/ask', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 };

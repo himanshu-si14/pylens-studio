@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { pyodideClient } from '../../runtime/pyodideClient';
 import { useStudioStore } from '../../store/useStudioStore';
-import type { ExecutionResult, TraceStep } from '../../types/schema';
+import type { ExecutionResult, FlowchartResult, TraceStep } from '../../types/schema';
 import { QuestionIcon, TableIcon } from '../../components/Icons';
 import { RichText } from '../../components/RichText';
+import { FlowchartCanvas } from '../flowchart';
 import { LensExpression } from './lenses/LensExpression';
 import { LensHeapFileTape } from './lenses/LensHeapFileTape';
 import { LensProjectionBox } from './lenses/LensProjectionBox';
@@ -15,6 +17,7 @@ interface Props {
   whylineOpen: boolean;
   onToggleWhyline: () => void;
   onJumpToStep: (idx: number) => void;
+  onJumpToSourceLine?: (line: number) => void;
 }
 
 export function VisualizerDock({
@@ -24,12 +27,43 @@ export function VisualizerDock({
   whylineOpen,
   onToggleWhyline,
   onJumpToStep,
+  onJumpToSourceLine,
 }: Props) {
   const activeLens = useStudioStore((s) => s.activeLens);
   const setActiveLens = useStudioStore((s) => s.setActiveLens);
   const [accessibleTable, setAccessibleTable] = useState(false);
   const [selectedLine, setSelectedLine] = useState<number>(1);
   const [selectedVar, setSelectedVar] = useState<string>('');
+  const [flowChart, setFlowChart] = useState<FlowchartResult | null>(null);
+  const [flowLoading, setFlowLoading] = useState(false);
+
+  useEffect(() => {
+    if (activeLens !== 'F') return;
+    let alive = true;
+    setFlowLoading(true);
+    pyodideClient
+      .buildFlowchart(code)
+      .then((fc) => {
+        if (alive) setFlowChart(fc);
+      })
+      .catch((err) => {
+        if (alive) {
+          setFlowChart({
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+            nodes: [],
+            edges: [],
+            warnings: [],
+          });
+        }
+      })
+      .finally(() => {
+        if (alive) setFlowLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [activeLens, code]);
 
   const codeLines = code.split('\n');
   const allVars = Array.from(
@@ -101,6 +135,7 @@ export function VisualizerDock({
               ['B', 'B · Loop'],
               ['C', 'C · Heap'],
               ['D', 'D · SQL'],
+              ['F', 'Flow'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -216,6 +251,15 @@ export function VisualizerDock({
         {activeLens === 'B' && <LensProjectionBox result={result} activeLine={step?.line ?? 0} />}
         {activeLens === 'C' && <LensHeapFileTape step={step} accessibleTable={accessibleTable} />}
         {activeLens === 'D' && <LensSqlEr step={step} accessibleTable={accessibleTable} />}
+        {activeLens === 'F' && (
+          <FlowchartCanvas
+            chart={flowChart}
+            loading={flowLoading}
+            executedLines={result?.executedLines ?? []}
+            activeLine={step?.line ?? null}
+            onSelectLine={onJumpToSourceLine}
+          />
+        )}
       </div>
     </section>
   );

@@ -14,6 +14,12 @@ const AccountView = lazy(() =>
 const WorkbenchView = lazy(() =>
   import('../features/workbench').then((m) => ({ default: m.WorkbenchView }))
 );
+const FlowchartLab = lazy(() =>
+  import('../features/flowchart').then((m) => ({ default: m.FlowchartLab }))
+);
+const VisualizersView = lazy(() =>
+  import('../features/visualizers').then((m) => ({ default: m.VisualizersView }))
+);
 const CurriculumView = lazy(() =>
   import('../features/curriculum').then((m) => ({ default: m.CurriculumView }))
 );
@@ -73,6 +79,8 @@ export default function App() {
             {route === 'auth' && <AuthView />}
             {route === 'account' && <AccountView />}
             {route === 'workbench' && <WorkbenchView />}
+            {route === 'flowchart' && <FlowchartLab />}
+            {route === 'visualizers' && <VisualizersView />}
             {route === 'curriculum' && <CurriculumView />}
             {route === 'projects' && <ProjectsView />}
             {route === 'assessments' && <AssessmentsView />}

@@ -1231,3 +1231,204 @@ def run_qa_suite(assertions_json, function_name, wheat_source, chaffs_json):
             "mutants": mutants_out,
         }
     )
+
+
+def build_flowchart(source):
+    """Build a structured Control-Flow Graph (nodes + edges) from Python source using stdlib ast.
+
+    Never relies on regular expressions. Reports SyntaxError cleanly instead of emitting a fake graph.
+    """
+    try:
+        tree = ast.parse(source or "", filename="<flowchart.py>")
+    except SyntaxError as exc:
+        return json.dumps(
+            {
+                "ok": False,
+                "error": f"SyntaxError on line {exc.lineno or 1}: {exc.msg}",
+                "errorLine": exc.lineno or 1,
+                "nodes": [],
+                "edges": [],
+                "warnings": [],
+            }
+        )
+
+    nodes = []
+    edges = []
+    warnings = []
+    seq = [0]
+
+    def _new_node(kind, label, line, end_line=None):
+        seq[0] += 1
+        nid = f"n{seq[0]}"
+        nodes.append(
+            {
+                "id": nid,
+                "kind": kind,
+                "label": label if len(label) <= 58 else label[:57] + "…",
+                "line": line or 1,
+                "endLine": end_line or line or 1,
+            }
+        )
+        return nid
+
+    def _edge(src, dst, label=""):
+        if src and dst:
+            edges.append({"id": f"e{len(edges) + 1}", "from": src, "to": dst, "label": label})
+
+    def _src_short(stmt):
+        try:
+            text = ast.unparse(stmt).replace("\n", " ")
+        except Exception:
+            text = type(stmt).__name__
+        return text if len(text) <= 54 else text[:53] + "…"
+
+    def _classify_simple(stmt):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            fn = stmt.value.func
+            fn_name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+            if fn_name in ("print", "input"):
+                return "io"
+            return "call"
+        if isinstance(stmt, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            rhs = getattr(stmt, "value", None)
+            if isinstance(rhs, ast.Call) and isinstance(rhs.func, ast.Name) and rhs.func.id == "input":
+                return "io"
+        return "process"
+
+    def _build_block(stmts, entries, loop_ctx=None, func_end=None):
+        """Wire a sequence of statements from `entries` (list of (node_id, edge_label)).
+
+        Returns a list of open outgoing exits `(node_id, edge_label)`.
+        """
+        cur_exits = list(entries)
+        for stmt in stmts:
+            if not cur_exits:
+                # Unreachable statement after return/break/continue; still surface disconnected note
+                warnings.append(f"Line {getattr(stmt, 'lineno', 1)} may be unreachable.")
+                break
+
+            ln = getattr(stmt, "lineno", 1)
+            eln = getattr(stmt, "end_lineno", ln)
+
+            if isinstance(stmt, ast.If):
+                cond_label = _src_short(stmt.test)
+                cond_id = _new_node("decision", f"{cond_label}?", ln, ln)
+                for src, lbl in cur_exits:
+                    _edge(src, cond_id, lbl)
+
+                then_exits = _build_block(stmt.body, [(cond_id, "True")], loop_ctx, func_end)
+                if stmt.orelse:
+                    else_exits = _build_block(stmt.orelse, [(cond_id, "False")], loop_ctx, func_end)
+                else:
+                    else_exits = [(cond_id, "False")]
+                cur_exits = then_exits + else_exits
+
+            elif isinstance(stmt, (ast.For, ast.AsyncFor)):
+                target_txt = _src_short(stmt.target)
+                iter_txt = _src_short(stmt.iter)
+                hdr_id = _new_node("loop", f"for {target_txt} in {iter_txt}", ln, ln)
+                for src, lbl in cur_exits:
+                    _edge(src, hdr_id, lbl)
+                local_breaks = []
+                body_exits = _build_block(stmt.body, [(hdr_id, "Next")], (hdr_id, local_breaks), func_end)
+                for src, lbl in body_exits:
+                    _edge(src, hdr_id, lbl or "Loop")
+                cur_exits = [(hdr_id, "Done")] + local_breaks
+
+            elif isinstance(stmt, ast.While):
+                cond_id = _new_node("loop", f"while {_src_short(stmt.test)}", ln, ln)
+                for src, lbl in cur_exits:
+                    _edge(src, cond_id, lbl)
+                local_breaks = []
+                body_exits = _build_block(stmt.body, [(cond_id, "True")], (cond_id, local_breaks), func_end)
+                for src, lbl in body_exits:
+                    _edge(src, cond_id, lbl or "Loop")
+                cur_exits = [(cond_id, "False")] + local_breaks
+
+            elif isinstance(stmt, ast.Break):
+                bid = _new_node("jump", "break", ln, eln)
+                for src, lbl in cur_exits:
+                    _edge(src, bid, lbl)
+                if loop_ctx is not None:
+                    loop_ctx[1].append((bid, "Break"))
+                else:
+                    warnings.append(f"break on line {ln} is outside a loop.")
+                cur_exits = []
+
+            elif isinstance(stmt, ast.Continue):
+                cid = _new_node("jump", "continue", ln, eln)
+                for src, lbl in cur_exits:
+                    _edge(src, cid, lbl)
+                if loop_ctx is not None:
+                    _edge(cid, loop_ctx[0], "Continue")
+                else:
+                    warnings.append(f"continue on line {ln} is outside a loop.")
+                cur_exits = []
+
+            elif isinstance(stmt, ast.Return):
+                val = _src_short(stmt.value) if stmt.value is not None else "None"
+                rid = _new_node("return", f"return {val}", ln, eln)
+                for src, lbl in cur_exits:
+                    _edge(src, rid, lbl)
+                if func_end is not None:
+                    _edge(rid, func_end, "")
+                cur_exits = []
+
+            elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                args_txt = ", ".join(a.arg for a in stmt.args.args)
+                def_id = _new_node("function", f"def {stmt.name}({args_txt})", ln, ln)
+                for src, lbl in cur_exits:
+                    _edge(src, def_id, lbl)
+                f_end = _new_node("end", f"end {stmt.name}", eln, eln)
+                body_exits = _build_block(stmt.body, [(def_id, "Body")], None, f_end)
+                for src, lbl in body_exits:
+                    _edge(src, f_end, lbl)
+                cur_exits = [(def_id, "Next")]
+
+            elif isinstance(stmt, ast.Try):
+                try_id = _new_node("decision", "try block", ln, ln)
+                for src, lbl in cur_exits:
+                    _edge(src, try_id, lbl)
+                exits = _build_block(stmt.body, [(try_id, "Try")], loop_ctx, func_end)
+                for h in stmt.handlers:
+                    exc_name = _src_short(h.type) if h.type else "Exception"
+                    ex_exits = _build_block(h.body, [(try_id, f"except {exc_name}")], loop_ctx, func_end)
+                    exits.extend(ex_exits)
+                if stmt.orelse:
+                    exits = _build_block(stmt.orelse, exits, loop_ctx, func_end)
+                if stmt.finalbody:
+                    exits = _build_block(stmt.finalbody, exits, loop_ctx, func_end)
+                cur_exits = exits
+
+            elif isinstance(stmt, ast.ClassDef):
+                cid = _new_node("function", f"class {stmt.name}", ln, eln)
+                for src, lbl in cur_exits:
+                    _edge(src, cid, lbl)
+                cur_exits = [(cid, "")]
+
+            else:
+                if isinstance(stmt, (ast.Match, ast.With, ast.AsyncWith)):
+                    warnings.append(f"Simplified view for `{type(stmt).__name__}` on line {ln}.")
+                kind = _classify_simple(stmt)
+                nid = _new_node(kind, _src_short(stmt), ln, eln)
+                for src, lbl in cur_exits:
+                    _edge(src, nid, lbl)
+                cur_exits = [(nid, "")]
+
+        return cur_exits
+
+    start_id = _new_node("start", "Start", 1, 1)
+    open_exits = _build_block(tree.body, [(start_id, "")])
+    end_line = max((getattr(s, "end_lineno", 1) or 1 for s in tree.body), default=1)
+    end_id = _new_node("end", "End", end_line, end_line)
+    for src, lbl in open_exits:
+        _edge(src, end_id, lbl)
+
+    return json.dumps(
+        {
+            "ok": True,
+            "nodes": nodes,
+            "edges": edges,
+            "warnings": warnings,
+        }
+    )

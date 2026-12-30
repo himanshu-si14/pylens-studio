@@ -16,15 +16,22 @@ router = APIRouter(prefix="/api/assessments", tags=["assessments"])
 
 @router.post("/{exam_id}/submit")
 def submit_exam(exam_id: str, payload: ExamSubmitPayload, user: dict[str, Any] = Depends(require_current_user)):
-    result = grade_submission(exam_id, payload.code, payload.mcqAnswers)
+    result = grade_submission(
+        exam_id,
+        payload.code,
+        payload.mcqAnswers,
+        client_stdout=payload.clientStdout,
+        client_ok=payload.clientOk,
+    )
     if not result.get("ok"):
         raise HTTPException(status_code=400, detail=result.get("error", "Invalid submission"))
 
     receipt_id = str(uuid.uuid4())
     ts = now_ms()
+    execution_mode = result.get("executionMode", "server-ast-only")
     sig_payload = (
         f"{receipt_id}:{user['id']}:{exam_id}:"
-        f"{result['mcqCorrect']}/{result['mcqTotal']}:{result['codePassed']}:{result['astPassed']}:{ts}"
+        f"{result['mcqCorrect']}/{result['mcqTotal']}:{result['codePassed']}:{result['astPassed']}:{execution_mode}:{ts}"
     )
     signature = sign_receipt(sig_payload)
 
@@ -32,8 +39,8 @@ def submit_exam(exam_id: str, payload: ExamSubmitPayload, user: dict[str, Any] =
         conn.execute(
             """
             INSERT INTO exam_receipts
-            (id, user_id, exam_id, mcq_correct, mcq_total, code_passed, ast_passed, stdout_preview, signature, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (id, user_id, exam_id, mcq_correct, mcq_total, code_passed, ast_passed, stdout_preview, signature, execution_mode, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 receipt_id, user["id"], exam_id,
@@ -41,7 +48,9 @@ def submit_exam(exam_id: str, payload: ExamSubmitPayload, user: dict[str, Any] =
                 1 if result["codePassed"] else 0,
                 1 if result["astPassed"] else 0,
                 (result["stdout"] or "")[:1000],
-                signature[:24], ts,
+                signature[:24],
+                execution_mode,
+                ts,
             ),
         )
 

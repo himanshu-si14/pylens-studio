@@ -35,7 +35,13 @@ interface WriteFileMessage {
   content: string;
 }
 
-type WorkerInbound = InitMessage | RunMessage | QaMessage | WriteFileMessage;
+interface FlowchartMessage {
+  type: 'flowchart';
+  requestId: number;
+  code: string;
+}
+
+type WorkerInbound = InitMessage | RunMessage | QaMessage | WriteFileMessage | FlowchartMessage;
 
 async function ensurePyodide(datasets: Record<string, string>, interruptBuffer?: SharedArrayBuffer) {
   if (ready && pyodide) return;
@@ -167,6 +173,31 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
           wheatPassed: false,
           testOutcomes: [],
           mutants: [],
+        },
+      });
+    }
+    return;
+  }
+
+  if (msg.type === 'flowchart') {
+    try {
+      pyodide.globals.set('_pylens_fc_src', msg.code);
+      const rawJson = pyodide.runPython('build_flowchart(_pylens_fc_src)');
+      self.postMessage({
+        type: 'flowchart-result',
+        requestId: msg.requestId,
+        payload: JSON.parse(rawJson),
+      });
+    } catch (err) {
+      self.postMessage({
+        type: 'flowchart-result',
+        requestId: msg.requestId,
+        payload: {
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+          nodes: [],
+          edges: [],
+          warnings: [],
         },
       });
     }

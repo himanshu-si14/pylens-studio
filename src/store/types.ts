@@ -83,8 +83,8 @@ export interface AuthSlice {
 export interface WorkspaceSlice {
   chapterId: number;
   exerciseId: string | null;
-  activeLens: 'A' | 'B' | 'C' | 'D';
-  proseMode: 'lesson' | 'practice' | 'qa' | 'mentor';
+  activeLens: 'A' | 'B' | 'C' | 'D' | 'F';
+  proseMode: 'lesson' | 'practice' | 'qa' | 'mentor' | 'tutor';
   activeRung: 1 | 2 | 3 | 4;
   activeProjectSlug: string;
   draftCodeByKey: Record<string, string>;
@@ -95,8 +95,8 @@ export interface WorkspaceSlice {
 
   openChapter: (chapterId: number, exerciseId?: string | null) => void;
   setActiveExercise: (exerciseId: string | null) => void;
-  setActiveLens: (lens: 'A' | 'B' | 'C' | 'D') => void;
-  setProseMode: (mode: 'lesson' | 'practice' | 'qa' | 'mentor') => void;
+  setActiveLens: (lens: 'A' | 'B' | 'C' | 'D' | 'F') => void;
+  setProseMode: (mode: 'lesson' | 'practice' | 'qa' | 'mentor' | 'tutor') => void;
   setActiveRung: (rung: 1 | 2 | 3 | 4) => void;
   setActiveProjectSlug: (slug: string) => void;
   setDraftCode: (key: string, code: string) => void;

@@ -1,12 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { python } from '@codemirror/lang-python';
-import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
-import { EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
+import {
+  HighlightStyle,
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  indentOnInput,
+  indentUnit,
+  syntaxHighlighting,
+} from '@codemirror/language';
+import { Compartment, EditorState, RangeSetBuilder, StateEffect, StateField } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
   WidgetType,
+  highlightActiveLine,
+  highlightActiveLineGutter,
   keymap,
   lineNumbers,
   type DecorationSet,
@@ -57,7 +67,6 @@ const traceDecorationField = StateField.define<DecorationSet>({
         const builder = new RangeSetBuilder<Decoration>();
         const doc = tr.state.doc;
 
-        // Collect decorations sorted by position (required by RangeSetBuilder)
         type Entry = { from: number; to: number; deco: Decoration; side: number };
         const entries: Entry[] = [];
 
@@ -148,7 +157,10 @@ interface Props {
   errorLine: number | null;
   keywordMode: boolean;
   readOnly?: boolean;
+  wordWrap?: boolean;
   onRunHotkey?: () => void;
+  onSelectionChange?: (selectedText: string) => void;
+  jumpToLine?: { line: number; seq: number } | null;
 }
 
 export function CodeEditorPane({
@@ -158,14 +170,23 @@ export function CodeEditorPane({
   errorLine,
   keywordMode,
   readOnly = false,
+  wordWrap = false,
   onRunHotkey,
+  onSelectionChange,
+  jumpToLine = null,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const highlightCompRef = useRef(new Compartment());
+  const readOnlyCompRef = useRef(new Compartment());
+  const wrapCompRef = useRef(new Compartment());
+
   const onChangeRef = useRef(onChange);
   const onRunRef = useRef(onRunHotkey);
+  const onSelRef = useRef(onSelectionChange);
   onChangeRef.current = onChange;
   onRunRef.current = onRunHotkey;
+  onSelRef.current = onSelectionChange;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -174,13 +195,19 @@ export function CodeEditorPane({
       doc: value,
       extensions: [
         lineNumbers(),
+        highlightActiveLineGutter(),
+        foldGutter(),
+        highlightActiveLine(),
         history(),
+        indentOnInput(),
+        bracketMatching(),
         python(),
-        indentUnit.of('    '), // Strict 4-space auto-indent
-        syntaxHighlighting(buildHighlightStyle(keywordMode)),
+        indentUnit.of('    '),
+        highlightCompRef.current.of(syntaxHighlighting(buildHighlightStyle(keywordMode))),
+        readOnlyCompRef.current.of(EditorState.readOnly.of(readOnly)),
+        wrapCompRef.current.of(wordWrap ? EditorView.lineWrapping : []),
         traceDecorationField,
         EditorState.tabSize.of(4),
-        EditorState.readOnly.of(readOnly),
         keymap.of([
           {
             key: 'Mod-Enter',
@@ -190,12 +217,17 @@ export function CodeEditorPane({
             },
           },
           indentWithTab,
+          ...foldKeymap,
           ...defaultKeymap,
           ...historyKeymap,
         ]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             onChangeRef.current(update.state.doc.toString());
+          }
+          if (update.selectionSet && onSelRef.current) {
+            const { from, to } = update.state.selection.main;
+            onSelRef.current(from === to ? '' : update.state.sliceDoc(from, to));
           }
         }),
         EditorView.contentAttributes.of({
@@ -211,11 +243,29 @@ export function CodeEditorPane({
       view.destroy();
       viewRef.current = null;
     };
-    // Recreate when readOnly or keywordMode changes cleanly
+    // Mount once; compartment effects reconfigure without losing undo history (BUG-010)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keywordMode, readOnly]);
+  }, []);
 
-  // Sync external document replacements (e.g. switching chapters/exercises/retreat snapshots)
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: highlightCompRef.current.reconfigure(syntaxHighlighting(buildHighlightStyle(keywordMode))),
+    });
+  }, [keywordMode]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: readOnlyCompRef.current.reconfigure(EditorState.readOnly.of(readOnly)),
+    });
+  }, [readOnly]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: wrapCompRef.current.reconfigure(wordWrap ? EditorView.lineWrapping : []),
+    });
+  }, [wordWrap]);
+
+  // Sync external document replacements (chapter/exercise/retreat snapshot switch)
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
@@ -226,6 +276,18 @@ export function CodeEditorPane({
       });
     }
   }, [value]);
+
+  // Jump cursor & scroll into view when clicking Flowchart node or traceback line
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !jumpToLine) return;
+    const clamped = Math.max(1, Math.min(view.state.doc.lines, jumpToLine.line));
+    const lineInfo = view.state.doc.line(clamped);
+    view.dispatch({
+      selection: { anchor: lineInfo.from, head: lineInfo.to },
+      effects: EditorView.scrollIntoView(lineInfo.from, { y: 'center' }),
+    });
+  }, [jumpToLine]);
 
   // Sync live execution band, inline expression collapse chips, and short-circuit dimming
   useEffect(() => {
@@ -263,7 +325,5 @@ export function CodeEditorPane({
     });
   }, [step, errorLine]);
 
-  return (
-    <div className="cm-shell" ref={hostRef} />
-  );
+  return <div className="cm-shell" ref={hostRef} />;
 }

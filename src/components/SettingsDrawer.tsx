@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { pyodideClient } from '../runtime/pyodideClient';
 import { useStudioStore } from '../store/useStudioStore';
 import type { FontMode } from '../types/schema';
@@ -17,6 +18,19 @@ export function SettingsDrawer() {
   const fsrsRetention = useStudioStore((s) => s.fsrsTargetRetention);
   const setFsrsRetention = useStudioStore((s) => s.setFsrsTargetRetention);
   const resetAllProgress = useStudioStore((s) => s.resetAllProgress);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setConfirmReset(false);
+      return;
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, setOpen]);
 
   if (!open) return null;
 
@@ -139,16 +153,39 @@ export function SettingsDrawer() {
                 <RotateIcon size={13} />
                 <span>Reset Pyodide Worker</span>
               </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-danger"
-                onClick={() => {
-                  resetAllProgress();
-                  pyodideClient.resetWorker();
-                }}
-              >
-                Reset Local Progress
-              </button>
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  Reset Local Progress
+                </button>
+              ) : (
+                <div className="flex-row" role="alertdialog" aria-label="Confirm local progress reset">
+                  <span className="xs" style={{ color: 'var(--status-error)', fontWeight: 600 }}>
+                    Clear all local data?
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-danger"
+                    onClick={() => {
+                      resetAllProgress();
+                      pyodideClient.resetWorker();
+                      setConfirmReset(false);
+                    }}
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => setConfirmReset(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 

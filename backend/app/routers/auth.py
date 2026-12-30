@@ -5,9 +5,10 @@ import os
 import uuid
 from typing import Any, Optional
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 
 from ..core.config import SESSION_COOKIE_NAME
+from ..core.rate_limit import check_rate_limit, client_key
 from ..core.security import (
     create_session,
     delete_session,
@@ -38,7 +39,8 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
-def signup(payload: SignupPayload, response: Response):
+def signup(payload: SignupPayload, request: Request, response: Response):
+    check_rate_limit(client_key(request, "signup"), max_requests=15, window_seconds=60.0)
     email = payload.email.strip().lower()
     if "@" not in email or "." not in email.split("@", 1)[-1]:
         raise HTTPException(status_code=400, detail="Please enter a valid email address.")
@@ -62,7 +64,8 @@ def signup(payload: SignupPayload, response: Response):
 
 
 @router.post("/signin")
-def signin(payload: SigninPayload, response: Response):
+def signin(payload: SigninPayload, request: Request, response: Response):
+    check_rate_limit(client_key(request, "signin"), max_requests=20, window_seconds=60.0)
     email = payload.email.strip().lower()
     with get_conn() as conn:
         row = users_repo.get_user_by_email(conn, email)

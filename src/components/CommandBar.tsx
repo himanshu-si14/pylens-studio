@@ -7,6 +7,8 @@ import { BrandLensIcon, DatabaseIcon, MoonIcon, SlidersIcon, SunIcon } from './I
 const NAV_ITEMS: Array<{ id: RouteView; label: string }> = [
   { id: 'overview', label: 'Home' },
   { id: 'workbench', label: 'Workbench' },
+  { id: 'flowchart', label: 'Flowchart' },
+  { id: 'visualizers', label: 'DS & Algo' },
   { id: 'curriculum', label: 'Curriculum' },
   { id: 'projects', label: 'Projects' },
   { id: 'assessments', label: 'Assessments' },

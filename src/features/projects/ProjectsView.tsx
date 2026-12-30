@@ -10,7 +10,7 @@ import { PROJECTS } from '../../data/projects';
 import { pyodideClient } from '../../runtime/pyodideClient';
 import { useStudioStore } from '../../store/useStudioStore';
 import type { ExecutionResult } from '../../types/schema';
-import { PlayIcon, TableIcon, UploadIcon } from '../../components/Icons';
+import { PlayIcon, StopIcon, TableIcon, UploadIcon } from '../../components/Icons';
 import { CodeEditorPane } from '../workbench/CodeEditorPane';
 
 function computePageRank(damping: number, iterations: number) {
@@ -388,42 +388,193 @@ function ForumAnalyticsPanel() {
   );
 }
 
+interface CustomProject {
+  id: string;
+  name: string;
+  code: string;
+  updatedAt: number;
+}
+
+const CUSTOM_PROJECTS_KEY = 'pylens-custom-projects-v1';
+
+function loadCustomProjects(): CustomProject[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PROJECTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function ProjectsView() {
   const slug = useStudioStore((s) => s.activeProjectSlug);
   const setSlug = useStudioStore((s) => s.setActiveProjectSlug);
   const keywordMode = useStudioStore((s) => s.keywordMode);
+  const pushToast = useStudioStore((s) => s.pushToast);
 
   const project = PROJECTS.find((p) => p.slug === slug) ?? PROJECTS[0];
   const [fileIdx, setFileIdx] = useState(0);
   const [codeDraft, setCodeDraft] = useState<Record<string, string>>({});
   const [runOut, setRunOut] = useState<ExecutionResult | null>(null);
   const [running, setRunning] = useState(false);
+  const [runSeq, setRunSeq] = useState(0);
+  const runSeqRef = useRef(0);
 
+  const [customProjects, setCustomProjects] = useState<CustomProject[]>(() => loadCustomProjects());
+  const [activeCustomId, setActiveCustomId] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_PROJECTS_KEY, JSON.stringify(customProjects));
+    } catch {
+      // storage quota fallback
+    }
+  }, [customProjects]);
+
+  const activeCustom = activeCustomId ? (customProjects.find((c) => c.id === activeCustomId) ?? null) : null;
   const activeFile = project.files[Math.min(fileIdx, project.files.length - 1)];
-  const draftKey = `${project.slug}:${activeFile.name}`;
-  const code = codeDraft[draftKey] ?? activeFile.content;
+  const draftKey = activeCustom ? `custom:${activeCustom.id}` : `${project.slug}:${activeFile.name}`;
+  const code = activeCustom ? activeCustom.code : (codeDraft[draftKey] ?? activeFile.content);
+
+  const setCurrentCode = (next: string) => {
+    if (activeCustom) {
+      setCustomProjects((prev) =>
+        prev.map((c) => (c.id === activeCustom.id ? { ...c, code: next, updatedAt: Date.now() } : c))
+      );
+      setSavedAt(new Date().toLocaleTimeString());
+    } else {
+      setCodeDraft((prev) => ({ ...prev, [draftKey]: next }));
+    }
+  };
+
+  const createCustomProject = () => {
+    const label = newName.trim() || `sketch_${customProjects.length + 1}.py`;
+    const created: CustomProject = {
+      id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: label.endsWith('.py') ? label : `${label}.py`,
+      code: '# New PyLens Studio Project\ndef greet(name):\n    return f"Hello, {name}!"\n\nprint(greet("World"))\n',
+      updatedAt: Date.now(),
+    };
+    setCustomProjects((prev) => [created, ...prev]);
+    setActiveCustomId(created.id);
+    setNewName('');
+    setRunOut(null);
+    pushToast(`Created ${created.name}`, 'success');
+  };
+
+  const renameCustomProject = (id: string) => {
+    const cur = customProjects.find((c) => c.id === id);
+    if (!cur) return;
+    const next = window.prompt('Rename project file:', cur.name);
+    if (!next || !next.trim()) return;
+    const clean = next.trim().endsWith('.py') ? next.trim() : `${next.trim()}.py`;
+    setCustomProjects((prev) => prev.map((c) => (c.id === id ? { ...c, name: clean, updatedAt: Date.now() } : c)));
+  };
+
+  const duplicateCustomProject = (id: string) => {
+    const cur = customProjects.find((c) => c.id === id);
+    if (!cur) return;
+    const copy: CustomProject = {
+      ...cur,
+      id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: cur.name.replace(/\.py$/i, '') + '_copy.py',
+      updatedAt: Date.now(),
+    };
+    setCustomProjects((prev) => [copy, ...prev]);
+    setActiveCustomId(copy.id);
+    pushToast(`Duplicated ${copy.name}`, 'success');
+  };
+
+  const deleteCustomProject = (id: string) => {
+    const cur = customProjects.find((c) => c.id === id);
+    if (!cur) return;
+    setCustomProjects((prev) => prev.filter((c) => c.id !== id));
+    if (activeCustomId === id) setActiveCustomId(null);
+    pushToast(`Deleted ${cur.name}`, 'info');
+  };
+
+  const importPyFile = (file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const created: CustomProject = {
+        id: `cp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        code: String(reader.result ?? ''),
+        updatedAt: Date.now(),
+      };
+      setCustomProjects((prev) => [created, ...prev]);
+      setActiveCustomId(created.id);
+      setRunOut(null);
+      pushToast(`Imported ${file.name}`, 'success');
+    };
+    reader.readAsText(file);
+  };
+
+  const downloadCurrentFile = () => {
+    const name = activeCustom ? activeCustom.name : activeFile.name;
+    const blob = new Blob([code], { type: 'text/x-python;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast(`Downloaded ${name}`, 'success');
+  };
 
   const runProjectScript = async () => {
+    const mySeq = ++runSeqRef.current;
+    setRunSeq(mySeq);
     setRunning(true);
     try {
       const exec = await pyodideClient.runPython(code, [], true);
+      if (runSeqRef.current !== mySeq) return;
       setRunOut(exec);
+    } catch (err) {
+      if (runSeqRef.current !== mySeq) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      setRunOut({
+        ok: false,
+        engine: 'pyodide-314',
+        pythonVersion: '3.14',
+        durationMs: 0,
+        stdout: '',
+        stderr: msg,
+        steps: [],
+        truncated: false,
+        totalStepCount: 0,
+        loopMatrix: {},
+        executedLines: [],
+        error: { type: 'RuntimeError', message: msg, line: 1, traceback: msg },
+      });
+      pushToast(msg, 'error');
     } finally {
-      setRunning(false);
+      if (runSeqRef.current === mySeq) setRunning(false);
     }
   };
+
+  void runSeq;
 
   return (
     <div className="workbench-root">
       {/* Project Selector Strip */}
       <div className="workbench-subbar">
         <div className="flex-row flex-wrap">
-          <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Explained Projects Studio</span>
+          <span className="eyebrow" style={{ color: 'var(--accent-cobalt)' }}>Projects Studio</span>
           <select
             aria-label="Select Explained Project"
             className="select-compact"
-            value={project.slug}
+            value={activeCustom ? '__custom__' : project.slug}
             onChange={(e) => {
+              if (e.target.value === '__custom__') return;
+              runSeqRef.current += 1;
+              setRunning(false);
+              setActiveCustomId(null);
               setSlug(e.target.value);
               setFileIdx(0);
               setRunOut(null);
@@ -434,24 +585,106 @@ export function ProjectsView() {
                 P{p.number}: {p.title} ({p.chaptersSpan})
               </option>
             ))}
+            {activeCustom && <option value="__custom__">My File: {activeCustom.name}</option>}
           </select>
+          {savedAt && activeCustom && (
+            <span className="badge badge-pass mono xs">Saved {savedAt}</span>
+          )}
         </div>
 
-        <button type="button" className="btn btn-primary btn-sm" disabled={running} onClick={runProjectScript}>
-          <PlayIcon size={12} />
-          <span>{running ? 'Running…' : `Run ${activeFile.name}`}</span>
-        </button>
+        <div className="flex-row flex-wrap">
+          <button type="button" className="btn btn-sm" onClick={downloadCurrentFile}>
+            Download .py
+          </button>
+          {!activeCustom && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setCodeDraft((prev) => ({ ...prev, [draftKey]: activeFile.content }))}
+            >
+              Reset
+            </button>
+          )}
+          {running ? (
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                runSeqRef.current += 1;
+                setRunning(false);
+                pyodideClient.interrupt();
+              }}
+            >
+              <StopIcon size={12} />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary btn-sm" onClick={runProjectScript}>
+              <PlayIcon size={12} />
+              <span>Run {activeCustom ? activeCustom.name : activeFile.name}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Split-Story 3-Column Studio */}
       <div className="project-grid">
-        {/* Left: Subgoal Architecture Map + Break & Repair Missions */}
+        {/* Left: My Custom Projects + Subgoal Architecture Map + Break & Repair Missions */}
         <aside className="pane pane-prose" style={{ borderRight: '1px solid var(--hairline)' }}>
           <div className="pane-header">
-            <span className="eyebrow">Subgoal Architecture</span>
-            <span className="badge">{project.chaptersSpan}</span>
+            <span className="eyebrow">Workspace &amp; Guide</span>
+            <span className="badge">{activeCustom ? 'Local .py' : project.chaptersSpan}</span>
           </div>
           <div className="pane-body stack-md" style={{ padding: 14 }}>
+            <div className="stack-sm" style={{ borderBottom: '1px solid var(--hairline)', paddingBottom: 12 }}>
+              <div className="flex-between">
+                <span className="eyebrow">My Projects ({customProjects.length})</span>
+                <label className="btn btn-sm btn-ghost" style={{ cursor: 'pointer', height: 24, padding: '0 6px' }}>
+                  Import .py
+                  <input type="file" accept=".py,.txt" className="sr-only" onChange={(e) => importPyFile(e.target.files?.[0] ?? null)} />
+                </label>
+              </div>
+              <div className="flex-row" style={{ gap: 6 }}>
+                <input
+                  aria-label="New project filename"
+                  className="field-input mono"
+                  style={{ height: 30, fontSize: 12 }}
+                  placeholder="my_script.py"
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                />
+                <button type="button" className="btn btn-sm btn-primary" onClick={createCustomProject}>
+                  New
+                </button>
+              </div>
+              {customProjects.map((cp) => (
+                <div
+                  key={cp.id}
+                  style={{
+                    padding: '6px 8px',
+                    border: `1px solid ${activeCustomId === cp.id ? 'var(--accent-cobalt)' : 'var(--hairline)'}`,
+                    background: activeCustomId === cp.id ? 'var(--accent-cobalt-soft)' : 'var(--bg-surface)',
+                    borderRadius: 'var(--radius-xs)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer', textAlign: 'left', width: '100%' }}
+                    onClick={() => {
+                      setActiveCustomId(cp.id);
+                      setRunOut(null);
+                    }}
+                  >
+                    <div className="mono xs" style={{ fontWeight: 600 }}>{cp.name}</div>
+                  </button>
+                  <div className="flex-row" style={{ marginTop: 4, gap: 4 }}>
+                    <button type="button" className="btn btn-sm btn-ghost" style={{ height: 20, padding: '0 5px', fontSize: 11 }} onClick={() => renameCustomProject(cp.id)}>Rename</button>
+                    <button type="button" className="btn btn-sm btn-ghost" style={{ height: 20, padding: '0 5px', fontSize: 11 }} onClick={() => duplicateCustomProject(cp.id)}>Copy</button>
+                    <button type="button" className="btn btn-sm btn-ghost" style={{ height: 20, padding: '0 5px', fontSize: 11, color: 'var(--status-error)' }} onClick={() => deleteCustomProject(cp.id)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+            </div>
             <div>
               <h2 style={{ fontSize: 16, marginBottom: 4 }}>{project.title}</h2>
               <p className="xs secondary" style={{ margin: 0 }}>{project.summary}</p>
@@ -488,24 +721,30 @@ export function ProjectsView() {
         {/* Center: Multi-file Editor + Output */}
         <section className="pane pane-editor" style={{ borderRight: '1px solid var(--hairline)' }}>
           <div className="pane-header">
-            <div className="seg-group">
-              {project.files.map((f, idx) => (
-                <button
-                  key={f.name}
-                  type="button"
-                  className="seg-btn mono"
-                  aria-pressed={idx === fileIdx}
-                  onClick={() => setFileIdx(idx)}
-                >
-                  {f.name}
-                </button>
-              ))}
-            </div>
-            <span className="xs muted mono">{project.defaultDataset ? `/data/${project.defaultDataset}` : 'no file dep'}</span>
+            {activeCustom ? (
+              <span className="mono small" style={{ fontWeight: 600 }}>{activeCustom.name}</span>
+            ) : (
+              <div className="seg-group">
+                {project.files.map((f, idx) => (
+                  <button
+                    key={f.name}
+                    type="button"
+                    className="seg-btn mono"
+                    aria-pressed={idx === fileIdx}
+                    onClick={() => setFileIdx(idx)}
+                  >
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <span className="xs muted mono">
+              {activeCustom ? 'localStorage' : (project.defaultDataset ? `/data/${project.defaultDataset}` : 'no file dep')}
+            </span>
           </div>
           <CodeEditorPane
             value={code}
-            onChange={(val) => setCodeDraft((prev) => ({ ...prev, [draftKey]: val }))}
+            onChange={setCurrentCode}
             step={null}
             errorLine={runOut?.error?.line ?? null}
             keywordMode={keywordMode}

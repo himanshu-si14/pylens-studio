@@ -8,6 +8,8 @@
     "sync:pyodide": "node scripts/sync-pyodide.mjs",
     "dev": "vite",
     "api": "python -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000",
+    "test:api": "python -m pytest backend/tests -q",
+    "test:unit": "node --test src/tests/engines.test.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
   },

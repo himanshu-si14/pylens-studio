@@ -144,6 +144,7 @@ CREATE TABLE IF NOT EXISTS exam_receipts (
     ast_passed INTEGER NOT NULL,
     stdout_preview TEXT NOT NULL,
     signature TEXT NOT NULL,
+    execution_mode TEXT NOT NULL DEFAULT 'server-ast-only',
     created_at INTEGER NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );

@@ -1,34 +1,38 @@
-"""Server-side Summative Grading Runner with AST Structural Rubric Checks.
+"""Server-side Summative Assessment Validator with Safe AST Audit.
 
-Executes submitted code inside a clean isolated temp directory with strict
-wall-clock timeout (3.0s) and stdout cap (64 KB), verifies required AST patterns,
-and produces a signed HMAC-SHA256 exam receipt.
+SECURITY: Untrusted user-submitted Python code is NEVER executed on the API host
+process (fixes BUG-001 / P0 RCE). Instead, this module performs:
+  1. Private server-side MCQ grading against EXAM_SPECS answer keys.
+  2. Static AST structural rubric checks & dangerous-import/call safety audit.
+  3. Validation of client Pyodide 314 execution proof when supplied, transparently
+     tagged with `executionMode = "client-pyodide+server-ast"` (`serverExecuted = False`).
 """
 from __future__ import annotations
 
 import ast
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
 from typing import Any
 
 MAX_SOURCE_BYTES = 50_000
-MAX_STDOUT_BYTES = 65_536
-TIMEOUT_SECONDS = 3.0
+MAX_STDOUT_PREVIEW = 4_000
 
-# Original bundled sample dataset available to summative exam scripts
-EXAM_DATASETS: dict[str, str] = {
-    "sensor_log.txt": """Reading ridge-a@gridops.example Mon May 12 08:15:02 2026
-Efficiency-Index: 0.9142
-Reading mesa@desert.example Sun May 11 15:05:49 2026
-Efficiency-Index: 0.8691
-Reading canyon@desert.example Sun May 11 14:12:30 2026
-Efficiency-Index: 0.8754
-Reading harbor@coastal.example Sun May 11 19:40:11 2026
-Efficiency-Index: 0.7835
-""",
+FORBIDDEN_IMPORTS = {
+    "os",
+    "sys",
+    "subprocess",
+    "socket",
+    "shutil",
+    "ctypes",
+    "multiprocessing",
+    "threading",
+    "signal",
+    "urllib",
+    "http",
+    "ftplib",
+    "pathlib",
+    "importlib",
 }
+
+FORBIDDEN_CALLS = {"eval", "exec", "__import__", "compile", "system", "popen"}
 
 EXAM_SPECS: dict[str, dict[str, Any]] = {
     "exam-unit-1": {
@@ -86,27 +90,59 @@ def inspect_ast(source: str) -> dict[str, Any]:
     try:
         tree = ast.parse(source, filename="<submission.py>")
     except SyntaxError as exc:
-        return {"parsed": False, "error": f"SyntaxError line {exc.lineno}: {exc.msg}", "types": set(), "hasParamSql": False}
+        return {
+            "parsed": False,
+            "error": f"SyntaxError line {exc.lineno}: {exc.msg}",
+            "types": set(),
+            "hasDict": False,
+            "hasParamSql": False,
+            "safetyFlags": [],
+        }
 
     types = {type(n).__name__ for n in ast.walk(tree)}
     has_param_sql = False
+    safety_flags: list[str] = []
+
     for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "execute":
-            if len(n.args) >= 2 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
-                if "?" in n.args[0].value:
-                    has_param_sql = True
+        if isinstance(n, ast.Import):
+            for alias in n.names:
+                root = alias.name.split(".", 1)[0]
+                if root in FORBIDDEN_IMPORTS:
+                    safety_flags.append(f"Disallowed module import `{root}` on line {n.lineno}.")
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            root = n.module.split(".", 1)[0]
+            if root in FORBIDDEN_IMPORTS:
+                safety_flags.append(f"Disallowed import from `{root}` on line {n.lineno}.")
+        elif isinstance(n, ast.Call):
+            if isinstance(n.func, ast.Name) and n.func.id in FORBIDDEN_CALLS:
+                safety_flags.append(f"Disallowed call `{n.func.id}()` on line {n.lineno}.")
+            elif isinstance(n.func, ast.Attribute) and n.func.attr in ("system", "popen"):
+                safety_flags.append(f"Disallowed attribute call `.{n.func.attr}()` on line {n.lineno}.")
+            if isinstance(n.func, ast.Attribute) and n.func.attr == "execute":
+                if len(n.args) >= 2 and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str):
+                    if "?" in n.args[0].value:
+                        has_param_sql = True
+
     return {
         "parsed": True,
         "types": types,
-        "hasDict": "Dict" in types or any(
+        "hasDict": "Dict" in types
+        or any(
             isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "dict"
             for n in ast.walk(tree)
         ),
         "hasParamSql": has_param_sql,
+        "safetyFlags": safety_flags,
     }
 
 
-def grade_submission(exam_id: str, code: str, mcq_answers: dict[str, str]) -> dict[str, Any]:
+def grade_submission(
+    exam_id: str,
+    code: str,
+    mcq_answers: dict[str, str],
+    client_stdout: str | None = None,
+    client_ok: bool | None = None,
+) -> dict[str, Any]:
     spec = EXAM_SPECS.get(exam_id)
     if not spec:
         return {"ok": False, "error": f"Unknown exam id: {exam_id}"}
@@ -114,17 +150,20 @@ def grade_submission(exam_id: str, code: str, mcq_answers: dict[str, str]) -> di
     if len(code.encode("utf-8")) > MAX_SOURCE_BYTES:
         return {"ok": False, "error": "Source exceeds 50 KB limit."}
 
-    # Grade MCQs strictly against server-side answer keys
+    # 1. Server-side MCQ grading against private answer keys
     mcq_keys: dict[str, str] = spec["mcq_keys"]
     mcq_correct = sum(1 for qid, ans in mcq_keys.items() if mcq_answers.get(qid) == ans)
     mcq_total = len(mcq_keys)
 
-    # Layer 3: Static AST rubric check
+    # 2. Static AST structural rubric & safety audit (never executes untrusted Python on host)
     ast_info = inspect_ast(code)
     ast_ok = False
     ast_notes: list[str] = []
     if ast_info["parsed"]:
         ast_ok = True
+        for flag in ast_info["safetyFlags"]:
+            ast_ok = False
+            ast_notes.append(flag)
         for req in spec["required_ast"]:
             if req == "hasParamSql" and not ast_info["hasParamSql"]:
                 ast_ok = False
@@ -138,34 +177,23 @@ def grade_submission(exam_id: str, code: str, mcq_answers: dict[str, str]) -> di
     else:
         ast_notes.append(ast_info["error"])
 
-    # Layer 1: Execute code inside clean isolated temp directory with timeout
-    stdout_text = ""
-    stderr_text = ""
-    ran_ok = False
-    if ast_info["parsed"]:
-        with tempfile.TemporaryDirectory() as td:
-            td_path = Path(td)
-            for fname, content in EXAM_DATASETS.items():
-                (td_path / fname).write_text(content, encoding="utf-8")
-            script_path = td_path / "submission.py"
-            script_path.write_text(code, encoding="utf-8")
-            try:
-                proc = subprocess.run(
-                    [sys.executable, "-I", str(script_path)],
-                    cwd=td,
-                    capture_output=True,
-                    text=True,
-                    timeout=TIMEOUT_SECONDS,
-                    env={"PYTHONDONTWRITEBYTECODE": "1"},
-                )
-                stdout_text = (proc.stdout or "")[:MAX_STDOUT_BYTES]
-                stderr_text = (proc.stderr or "")[:4096]
-                ran_ok = proc.returncode == 0
-            except subprocess.TimeoutExpired:
-                stderr_text = f"TimeoutExpired: exceeded {TIMEOUT_SECONDS}s wall-clock limit."
+    # 3. Validate client Pyodide output (honestly disclosed as non-server-executed)
+    has_client_proof = client_stdout is not None and client_ok is not None
+    stdout_preview = (client_stdout or "")[:MAX_STDOUT_PREVIEW]
+    out_low = stdout_preview.lower()
+    expected_ok = all(s.lower() in out_low for s in spec["expected_contains"])
 
-    out_low = stdout_text.lower()
-    code_passed = ran_ok and all(s.lower() in out_low for s in spec["expected_contains"])
+    if has_client_proof:
+        execution_mode = "client-pyodide+server-ast"
+        code_passed = bool(client_ok) and ast_info["parsed"] and not ast_info["safetyFlags"] and expected_ok
+        if not expected_ok and client_ok:
+            ast_notes.append(f"Expected output containing: {', '.join(spec['expected_contains'])}.")
+    else:
+        execution_mode = "server-ast-only"
+        code_passed = False
+        ast_notes.append(
+            "Untrusted server-side execution is disabled for security. Run in Pyodide 314 in the browser to include execution output."
+        )
 
     return {
         "ok": True,
@@ -175,6 +203,8 @@ def grade_submission(exam_id: str, code: str, mcq_answers: dict[str, str]) -> di
         "codePassed": code_passed,
         "astPassed": ast_ok,
         "astNotes": ast_notes,
-        "stdout": stdout_text if stdout_text else stderr_text,
-        "stderr": stderr_text,
+        "stdout": stdout_preview,
+        "stderr": "",
+        "serverExecuted": False,
+        "executionMode": execution_mode,
     }

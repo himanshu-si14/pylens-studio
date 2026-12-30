@@ -1,3 +1,4 @@
+import { EXERCISES } from '../../data/exercises';
 import { useStudioStore } from '../../store/useStudioStore';
 import { CheckIcon, DatabaseIcon, RotateIcon } from '../../components/Icons';
 
@@ -81,7 +82,7 @@ export function AccountView() {
           </div>
           <div className="metric-cell">
             <div className="eyebrow">Solved Labs</div>
-            <div className="metric-value tnum">{Object.keys(solvedExercises).length} / 57</div>
+            <div className="metric-value tnum">{Object.keys(solvedExercises).length} / {EXERCISES.length}</div>
           </div>
           <div className="metric-cell">
             <div className="eyebrow">Logged Submissions</div>
@@ -109,6 +110,7 @@ export function AccountView() {
                     <th>MCQ</th>
                     <th>Code</th>
                     <th>AST Rubric</th>
+                    <th>Mode</th>
                     <th>HMAC Signature</th>
                     <th>Date</th>
                   </tr>
@@ -129,6 +131,7 @@ export function AccountView() {
                           {r.ast_passed ? 'PASS' : 'CHECK'}
                         </span>
                       </td>
+                      <td className="mono xs muted">{r.execution_mode ?? 'legacy'}</td>
                       <td className="mono xs muted">{r.signature}</td>
                       <td className="xs muted">{new Date(r.created_at).toLocaleString()}</td>
                     </tr>

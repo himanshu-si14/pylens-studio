@@ -25,6 +25,12 @@ def init_db() -> None:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(schema_sql)
+        # Idempotent non-destructive migration for existing SQLite files
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(exam_receipts)").fetchall()}
+        if "execution_mode" not in cols:
+            conn.execute(
+                "ALTER TABLE exam_receipts ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'server-ast-only'"
+            )
         conn.commit()
     finally:
         conn.close()

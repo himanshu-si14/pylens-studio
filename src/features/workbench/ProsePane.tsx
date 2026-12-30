@@ -12,6 +12,7 @@ import type {
   ExecutionResult,
   GlossaryEntry,
   PredictGate,
+  TraceStep,
 } from '../../types/schema';
 import {
   AlertIcon,
@@ -24,6 +25,7 @@ import {
 import { RichText } from '../../components/RichText';
 import { QaEngineerBoard } from '../practice/QaEngineerBoard';
 import { SocraticMentorPanel } from '../practice/SocraticMentorPanel';
+import { AiTutorPanel } from '../tutor';
 import { ChapterFigureSlot } from './ChapterFigureSlot';
 import { ChapterInteractiveWidget } from './ChapterInteractiveWidget';
 
@@ -31,16 +33,24 @@ interface Props {
   chapter: ChapterData;
   activeExercise: ExerciseData | null;
   code: string;
+  selectedCode?: string;
+  executionStatus?: string;
+  currentStep?: TraceStep | null;
   lastResult: ExecutionResult | null;
   onLoadSnippet: (code: string, lens?: 'A' | 'B' | 'C' | 'D', stdin?: string) => void;
+  onApplySuggestedCode?: (code: string) => void;
 }
 
 export function ProsePane({
   chapter,
   activeExercise,
   code,
+  selectedCode = '',
+  executionStatus = 'idle',
+  currentStep = null,
   lastResult,
   onLoadSnippet,
+  onApplySuggestedCode,
 }: Props) {
   const openChapter = useStudioStore((s) => s.openChapter);
   const proseMode = useStudioStore((s) => s.proseMode);
@@ -216,6 +226,7 @@ export function ProsePane({
               ['practice', `Labs (${chapterExercises.length})`],
               ['qa', 'QA'],
               ['mentor', 'Guide'],
+              ['tutor', 'AI'],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -657,6 +668,20 @@ export function ProsePane({
             code={code}
             referenceSolution={activeExercise?.referenceSolution ?? chapter.defaultCode}
             lastResult={lastResult}
+          />
+        )}
+
+        {proseMode === 'tutor' && (
+          <AiTutorPanel
+            code={code}
+            selectedCode={selectedCode}
+            executionStatus={executionStatus}
+            lastResult={lastResult}
+            currentStep={currentStep}
+            onApplySuggestedCode={(next) => {
+              if (onApplySuggestedCode) onApplySuggestedCode(next);
+              else onLoadSnippet(next);
+            }}
           />
         )}
       </div>

@@ -40,7 +40,13 @@ export function AssessmentsView() {
     setGrading(true);
     try {
       if (user) {
-        const res = await apiClient.submitExam(activeExam.id, code, quizAnswers);
+        // Execute code in browser Pyodide 314 WASM (never on untrusted API host)
+        const exec = await pyodideClient.runPython(code, [], false);
+        const clientStdout = exec.ok ? exec.stdout : exec.error?.traceback ?? exec.stderr;
+        const res = await apiClient.submitExam(activeExam.id, code, quizAnswers, {
+          clientStdout,
+          clientOk: exec.ok,
+        });
         setExamReceipts((prev) => ({
           ...prev,
           [activeExam.id]: {
@@ -53,7 +59,10 @@ export function AssessmentsView() {
             astNotes: res.astNotes,
           },
         }));
-        pushToast(`Exam graded on backend! Receipt signed (${res.signature.slice(0, 8)}…)`, res.codePassed ? 'success' : 'info');
+        pushToast(
+          `Exam validated (${res.executionMode ?? 'client-pyodide+server-ast'}) · Receipt ${res.signature.slice(0, 8)}…`,
+          res.codePassed ? 'success' : 'info'
+        );
         hydrateFromBackend();
       } else {
         const exec = await pyodideClient.runPython(code, [], false);
@@ -182,9 +191,9 @@ export function AssessmentsView() {
           <div className="stack-lg">
             {user ? (
               <div className="lab-callout lab-callout-success" style={{ margin: 0 }}>
-                <strong className="small">Server-Side Grading Active (FastAPI + SQLite)</strong>
+                <strong className="small">Safe Hybrid Grading Active (Pyodide 314 + Server AST)</strong>
                 <p className="xs secondary" style={{ margin: '3px 0 0' }}>
-                  Submissions execute in an isolated backend Python subprocess with a 3.0s timeout, AST rubric validation, and an HMAC-SHA256 signed receipt stored in your database profile.
+                  Code runs safely inside your browser&apos;s Pyodide 314 WASM runtime — never in an unrestricted backend process. The FastAPI backend privately grades MCQs, runs AST rubric &amp; safety checks, and stores an HMAC-SHA256 signed receipt.
                 </p>
               </div>
             ) : (
