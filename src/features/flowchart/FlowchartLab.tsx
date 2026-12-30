@@ -34,8 +34,12 @@ export function FlowchartLab() {
   const [jumpSignal, setJumpSignal] = useState<{ line: number; seq: number } | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const [awaitingInput, setAwaitingInput] = useState(false);
+  const [waitingLine, setWaitingLine] = useState<number | null>(null);
 
-  useEffect(() => pyodideClient.subscribeInput((req) => setAwaitingInput(Boolean(req))), []);
+  useEffect(() => pyodideClient.subscribeInput((req) => {
+    setAwaitingInput(Boolean(req));
+    setWaitingLine(req?.line ?? null);
+  }), []);
 
   const handleGenerate = async (alsoRun = false) => {
     setLoading(true);
@@ -123,7 +127,22 @@ export function FlowchartLab() {
           <CodeEditorPane
             value={code}
             onChange={setCode}
-            step={null}
+            step={
+              waitingLine
+                ? {
+                    stepIndex: 0,
+                    line: waitingLine,
+                    event: 'line',
+                    funcName: '<module>',
+                    stdoutSoFar: '',
+                    frames: [],
+                    heap: [],
+                    aliasingEvents: [],
+                    expressions: [],
+                    skippedRanges: [],
+                  }
+                : null
+            }
             errorLine={chart?.ok === false ? (chart.errorLine ?? null) : (exec?.error?.line ?? null)}
             keywordMode={keywordMode}
             onRunHotkey={() => handleGenerate(true)}
@@ -160,7 +179,7 @@ export function FlowchartLab() {
             chart={chart}
             loading={loading}
             executedLines={exec?.executedLines ?? []}
-            activeLine={exec?.error?.line ?? null}
+            activeLine={waitingLine ?? exec?.error?.line ?? null}
             onSelectLine={(line) => setJumpSignal({ line, seq: Date.now() })}
           />
         </section>

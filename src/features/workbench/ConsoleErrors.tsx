@@ -18,11 +18,16 @@ interface Props {
 export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }: Props) {
   const [tab, setTab] = useState<'output' | 'stdin' | 'files'>('output');
   const [expandedHint, setExpandedHint] = useState(false);
+  const [newQueueLine, setNewQueueLine] = useState('');
+  const [awaitingInput, setAwaitingInput] = useState(false);
   const errorMastery = useStudioStore((s) => s.errorMastery);
 
   useEffect(() => pyodideClient.subscribeInput((req) => {
+    setAwaitingInput(Boolean(req));
     if (req) setTab('output');
   }), []);
+
+  const queuedLines = stdinText.length > 0 ? stdinText.split('\n') : [];
 
   const err = result?.error;
   const family = err ? normalizeErrorFamily(err.type) : null;
@@ -50,7 +55,7 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
             aria-selected={tab === 'stdin'}
             onClick={() => setTab('stdin')}
           >
-            Stdin Queue
+            Stdin Queue {queuedLines.length > 0 ? `(${queuedLines.length})` : ''}
           </button>
           <button
             type="button"
@@ -63,7 +68,9 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
           </button>
         </div>
 
-        {result && (
+        {awaitingInput ? (
+          <span className="badge badge-cobalt">Waiting for input</span>
+        ) : result ? (
           <div className="flex-row">
             <span className={`badge ${result.ok ? 'badge-pass' : 'badge-fail'}`}>
               {result.ok ? <CheckIcon size={11} /> : <AlertIcon size={11} />}
@@ -71,7 +78,7 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
             </span>
             <span className="mono xs tnum muted">{result.durationMs}ms</span>
           </div>
-        )}
+        ) : null}
       </div>
 
       <div className="console-body">
@@ -79,9 +86,9 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
       {tab === 'output' && (
         <div className="stack-sm">
           <LiveInputPrompt />
-          {!result && (
+          {!result && !awaitingInput && (
             <p className="xs muted" style={{ margin: 0 }}>
-              Press <strong>Run &amp; Trace</strong> (or <kbd>Ctrl+Enter</kbd>) to execute inside Pyodide 314 (CPython 3.14 WebAssembly).
+              Press <strong>Run &amp; Trace</strong> (or <kbd>Ctrl+Enter</kbd>). If Python calls <code>input()</code>, an inline prompt appears right here — no Stdin Queue setup required.
             </p>
           )}
           {result && result.stdout && <pre className="stdout-pre">{result.stdout}</pre>}
@@ -143,16 +150,78 @@ export function ConsoleErrors({ result, stdinText, onChangeStdin, onJumpToLine }
 
       {tab === 'stdin' && (
         <div className="stack-sm">
-          <label htmlFor="stdin-queue" className="xs muted">
-            Lines supplied sequentially to <code>input()</code> calls (one per line):
-          </label>
+          <div className="flex-between flex-wrap">
+            <label htmlFor="stdin-queue" className="xs muted">
+              Optional preloaded lines consumed before live interactive prompts (cursor resets each run):
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              disabled={queuedLines.length === 0}
+              onClick={() => onChangeStdin('')}
+            >
+              Clear Queue
+            </button>
+          </div>
+          <div className="flex-row" style={{ gap: 6 }}>
+            <input
+              aria-label="Add one stdin queue line"
+              className="field-input mono"
+              style={{ height: 30, fontSize: 12.5 }}
+              placeholder="Add preloaded line…"
+              value={newQueueLine}
+              onChange={(e) => setNewQueueLine(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  onChangeStdin(stdinText.length > 0 ? `${stdinText}\n${newQueueLine}` : newQueueLine);
+                  setNewQueueLine('');
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                onChangeStdin(stdinText.length > 0 ? `${stdinText}\n${newQueueLine}` : newQueueLine);
+                setNewQueueLine('');
+              }}
+            >
+              Add Line
+            </button>
+          </div>
+          {queuedLines.length > 0 && (
+            <div className="stack-sm" style={{ gap: 4 }}>
+              {queuedLines.map((ln, idx) => (
+                <div
+                  key={`${idx}-${ln}`}
+                  className="flex-between mono xs"
+                  style={{ padding: '4px 8px', border: '1px solid var(--hairline)', background: 'var(--bg-surface)', borderRadius: 'var(--radius-xs)' }}
+                >
+                  <span><span className="muted">#{idx + 1}</span> {ln === '' ? '"" (empty)' : ln}</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ height: 20, padding: '0 6px', fontSize: 11 }}
+                    aria-label={`Remove queued line ${idx + 1}`}
+                    onClick={() => {
+                      const next = queuedLines.filter((_, i) => i !== idx);
+                      onChangeStdin(next.join('\n'));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <textarea
             id="stdin-queue"
-            rows={3}
+            rows={2}
             className="field-textarea field-textarea-mono"
             value={stdinText}
             onChange={(e) => onChangeStdin(e.target.value)}
-            placeholder="45&#10;10"
+            placeholder="Or paste multiple lines here (one per line)…"
           />
         </div>
       )}

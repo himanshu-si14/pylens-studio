@@ -576,7 +576,15 @@ _INTERACTIVE_INPUT_CB = None
 
 
 def set_interactive_input_handler(cb):
-    """Register a synchronous JS/host callback `(prompt, stdout_so_far) -> str | None` for live input()."""
+    """Register a synchronous JS/host callback returning dict/str/None.
+
+    Expected return contract:
+      - {"action": "value", "value": "<str>"}  -> resume with raw string
+      - {"action": "eof"}                      -> raise EOFError (genuine EOF)
+      - {"action": "cancel"}                   -> raise KeyboardInterrupt (execution stopped)
+      - str                                    -> convenience resume with raw string (tests)
+      - None                                   -> raise EOFError (cancelled/EOF)
+    """
     global _INTERACTIVE_INPUT_CB
     _INTERACTIVE_INPUT_CB = cb
 
@@ -589,10 +597,12 @@ def run_traced_python(source, stdin_lines=None, enable_ast_rewrite=True):
 
     stdin_queue = list(stdin_lines or [])
     stdin_idx = 0
+    input_seq = 0
 
     def _custom_input(prompt=""):
-        nonlocal stdin_idx
-        prompt_str = str(prompt) if prompt else ""
+        nonlocal stdin_idx, input_seq
+        prompt_str = str(prompt) if prompt is not None and prompt != "" else ""
+        stdout_before_prompt = stdout_buf.getvalue()
         if prompt_str:
             stdout_buf.write(prompt_str)
         if stdin_idx < len(stdin_queue):
@@ -601,10 +611,31 @@ def run_traced_python(source, stdin_lines=None, enable_ast_rewrite=True):
             stdout_buf.write(str(val) + "\n")
             return str(val)
         if _INTERACTIVE_INPUT_CB is not None:
-            val = _INTERACTIVE_INPUT_CB(prompt_str, stdout_buf.getvalue())
-            if val is None:
-                raise EOFError("Input cancelled by user.")
-            val_str = str(val)
+            input_seq += 1
+            # Capture caller line number inside <learner.py> for debugger pause sync
+            call_line = None
+            try:
+                f = sys._getframe(1)
+                while f is not None:
+                    if f.f_code.co_filename == "<learner.py>":
+                        call_line = f.f_lineno
+                        break
+                    f = f.f_back
+            except Exception:
+                call_line = None
+
+            resp = _INTERACTIVE_INPUT_CB(prompt_str, stdout_before_prompt, call_line, input_seq)
+            if isinstance(resp, dict):
+                action = resp.get("action")
+                if action == "cancel":
+                    raise KeyboardInterrupt("Execution stopped while waiting for input().")
+                if action == "eof":
+                    raise EOFError("EOF when reading a line")
+                val_str = str(resp.get("value", ""))
+            elif resp is None:
+                raise EOFError("EOF when reading a line")
+            else:
+                val_str = str(resp)
             stdout_buf.write(val_str + "\n")
             return val_str
         raise EOFError(

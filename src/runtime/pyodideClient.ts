@@ -6,6 +6,15 @@ import type {
   QaRunResult,
   QaTestCase,
 } from '../types/schema';
+import {
+  INITIAL_SESSION_STATE,
+  canAcceptStdinResponse,
+  createExecutionId,
+  encodeUtf8Bounded,
+  transitionExecutionState,
+  type ExecutionSessionState,
+  type StdinRequestEvent,
+} from './executionProtocol';
 
 export type RuntimeState =
   | 'idle'
@@ -26,17 +35,17 @@ export interface RuntimeStatus {
   crossOriginIsolated: boolean;
 }
 
-export interface LiveInputRequest {
-  requestId: number | null;
-  prompt: string;
-  stdoutSoFar: string;
-}
+export type LiveInputRequest = StdinRequestEvent;
 
 type StatusListener = (status: RuntimeStatus) => void;
 type InputListener = (req: LiveInputRequest | null) => void;
 
 const DEFAULT_RUN_TIMEOUT_MS = 15_000;
-const INPUT_MAX_BYTES = 8192;
+export const INPUT_MAX_BYTES = 16_384;
+
+const SIG_VALUE = 1;
+const SIG_CANCEL = 2;
+const SIG_EOF = 3;
 
 class PyodideClient {
   private worker: Worker | null = null;
@@ -45,14 +54,15 @@ class PyodideClient {
     detail: 'Click Run or open Workbench to boot Pyodide 314',
     crossOriginIsolated: typeof self !== 'undefined' && Boolean(self.crossOriginIsolated),
   };
+  private session: ExecutionSessionState = INITIAL_SESSION_STATE;
   private listeners = new Set<StatusListener>();
   private inputListeners = new Set<InputListener>();
-  private activeInput: LiveInputRequest | null = null;
   private reqSeq = 1;
   private inFlight = 0;
   private pending = new Map<
     number,
     {
+      executionId?: string;
       resolve: (val: unknown) => void;
       reject: (err: Error) => void;
       timer?: number;
@@ -79,7 +89,7 @@ class PyodideClient {
 
   subscribeInput(listener: InputListener): () => void {
     this.inputListeners.add(listener);
-    listener(this.activeInput);
+    listener(this.session.activeInput);
     return () => this.inputListeners.delete(listener);
   }
 
@@ -87,13 +97,16 @@ class PyodideClient {
     return this.status;
   }
 
+  getSessionState(): ExecutionSessionState {
+    return this.session;
+  }
+
   private setStatus(partial: Partial<RuntimeStatus>) {
     this.status = { ...this.status, ...partial };
     for (const l of this.listeners) l(this.status);
   }
 
-  private setActiveInput(req: LiveInputRequest | null) {
-    this.activeInput = req;
+  private emitInput(req: LiveInputRequest | null) {
     for (const l of this.inputListeners) l(req);
   }
 
@@ -103,6 +116,13 @@ class PyodideClient {
     if (entry.timer) clearTimeout(entry.timer);
     entry.timer = window.setTimeout(() => {
       if (!this.pending.has(requestId)) return;
+      if (entry.executionId) {
+        this.session = transitionExecutionState(this.session, {
+          type: 'execution-timeout',
+          executionId: entry.executionId,
+          detail: `Execution timed out after ${Math.round(entry.timeoutMs! / 1000)}s.`,
+        });
+      }
       this.resetWorker('timed_out', `Execution timed out after ${Math.round(entry.timeoutMs! / 1000)}s.`);
     }, entry.timeoutMs);
   }
@@ -116,32 +136,86 @@ class PyodideClient {
     }
   }
 
-  submitInput(value: string) {
-    if (!this.inputCtrlArray || !this.inputDataArray || !this.activeInput) return;
-    const reqId = this.activeInput.requestId;
-    const encoded = new TextEncoder().encode(value).subarray(0, INPUT_MAX_BYTES);
-    this.inputDataArray.fill(0);
-    this.inputDataArray.set(encoded, 0);
-    Atomics.store(this.inputCtrlArray, 1, encoded.byteLength);
-    Atomics.store(this.inputCtrlArray, 0, 1);
-    Atomics.notify(this.inputCtrlArray, 0, 1);
-    this.setActiveInput(null);
-    this.setStatus({ state: 'running', detail: 'Resuming Python execution…' });
-    if (reqId !== null) this.armRunTimer(reqId);
+  private findNumericRequestForExecution(executionId: string): number | null {
+    for (const [id, entry] of this.pending.entries()) {
+      if (entry.executionId === executionId) return id;
+    }
+    return null;
   }
 
-  cancelInput() {
-    if (!this.inputCtrlArray || !this.activeInput) return;
-    const reqId = this.activeInput.requestId;
-    Atomics.store(this.inputCtrlArray, 0, 2);
+  /**
+   * Submit a raw string value to the active matching stdin request.
+   * Rejects stale executionIds, mismatched requestIds, and duplicate submissions.
+   */
+  submitInput(value: string, targetExecutionId?: string, targetRequestId?: string): boolean {
+    const active = this.session.activeInput;
+    if (!this.inputCtrlArray || !this.inputDataArray || !active) return false;
+    const executionId = targetExecutionId ?? active.executionId;
+    const requestId = targetRequestId ?? active.requestId;
+
+    const check = canAcceptStdinResponse(this.session, {
+      type: 'stdin-response',
+      executionId,
+      requestId,
+      value,
+    });
+    if (!check.ok) return false;
+
+    const { bytes } = encodeUtf8Bounded(value, INPUT_MAX_BYTES);
+    this.inputDataArray.fill(0);
+    this.inputDataArray.set(bytes, 0);
+    Atomics.store(this.inputCtrlArray, 1, bytes.byteLength);
+    Atomics.store(this.inputCtrlArray, 0, SIG_VALUE);
     Atomics.notify(this.inputCtrlArray, 0, 1);
-    this.setActiveInput(null);
-    this.setStatus({ state: 'cancelled', detail: 'Input cancelled.' });
-    if (reqId !== null) this.armRunTimer(reqId);
+
+    this.session = transitionExecutionState(this.session, {
+      type: 'stdin-accepted',
+      executionId,
+      requestId,
+    });
+    this.emitInput(null);
+    this.setStatus({ state: 'running', detail: 'Processing input…' });
+
+    const numericId = this.findNumericRequestForExecution(executionId);
+    if (numericId !== null) this.armRunTimer(numericId);
+    return true;
+  }
+
+  /**
+   * Send a genuine EOF signal (`EOFError`) distinct from empty-string input (`""`).
+   */
+  sendEof(targetExecutionId?: string, targetRequestId?: string): boolean {
+    const active = this.session.activeInput;
+    if (!this.inputCtrlArray || !active) return false;
+    const executionId = targetExecutionId ?? active.executionId;
+    const requestId = targetRequestId ?? active.requestId;
+
+    const check = canAcceptStdinResponse(this.session, {
+      type: 'stdin-eof',
+      executionId,
+      requestId,
+    });
+    if (!check.ok) return false;
+
+    Atomics.store(this.inputCtrlArray, 0, SIG_EOF);
+    Atomics.notify(this.inputCtrlArray, 0, 1);
+
+    this.session = transitionExecutionState(this.session, {
+      type: 'stdin-accepted',
+      executionId,
+      requestId,
+    });
+    this.emitInput(null);
+    this.setStatus({ state: 'running', detail: 'Sending EOF…' });
+
+    const numericId = this.findNumericRequestForExecution(executionId);
+    if (numericId !== null) this.armRunTimer(numericId);
+    return true;
   }
 
   private rejectAllPending(reason: string) {
-    this.setActiveInput(null);
+    this.session = { ...INITIAL_SESSION_STATE, lifecycle: 'IDLE' };
+    this.emitInput(null);
     for (const [, p] of this.pending) {
       if (p.timer) clearTimeout(p.timer);
       p.reject(new Error(reason));
@@ -189,6 +263,12 @@ class PyodideClient {
     worker.onmessage = (e) => {
       const msg = e.data;
       if (msg.type === 'status') {
+        if (msg.state === 'loading') {
+          this.session = transitionExecutionState(this.session, {
+            type: 'execution-initializing',
+            detail: msg.detail,
+          });
+        }
         this.setStatus({
           state: msg.state,
           detail: msg.detail,
@@ -196,6 +276,10 @@ class PyodideClient {
         });
         if (msg.state === 'ready') {
           this.workerReady = true;
+          this.session = transitionExecutionState(this.session, {
+            type: 'execution-ready',
+            pythonVersion: msg.pythonVersion,
+          });
           this.flushPendingFiles();
           if (this.readyResolve) {
             this.readyResolve();
@@ -210,25 +294,61 @@ class PyodideClient {
         return;
       }
 
-      if (msg.type === 'input-request') {
-        // Pause run timeout watchdog while waiting for human input
-        this.pauseAllRunTimers();
-        this.setActiveInput({
-          requestId: msg.requestId ?? null,
+      if (msg.type === 'stdin-request') {
+        const ev: StdinRequestEvent = {
+          type: 'stdin-request',
+          executionId: String(msg.executionId ?? ''),
+          requestId: String(msg.inputRequestId ?? ''),
           prompt: String(msg.prompt ?? ''),
-          stdoutSoFar: String(msg.stdoutSoFar ?? ''),
-        });
-        this.setStatus({ state: 'awaiting_input', detail: 'Waiting for user input()…' });
+          stdoutBeforePrompt: String(msg.stdoutBeforePrompt ?? ''),
+          line: typeof msg.line === 'number' ? msg.line : null,
+          sequence: Number(msg.sequence ?? 1),
+        };
+        const nextSession = transitionExecutionState(this.session, ev);
+        if (nextSession === this.session) return; // Ignore stale worker input requests
+        this.session = nextSession;
+        // Pause compute watchdog strictly while waiting for human input
+        this.pauseAllRunTimers();
+        this.emitInput(ev);
+        this.setStatus({ state: 'awaiting_input', detail: 'Waiting for input' });
         return;
       }
 
       if (msg.type === 'result' || msg.type === 'qa-result' || msg.type === 'flowchart-result') {
-        this.setActiveInput(null);
         const entry = this.pending.get(msg.requestId);
         if (!entry) return;
         if (entry.timer) clearTimeout(entry.timer);
         this.pending.delete(msg.requestId);
         this.inFlight = Math.max(0, this.inFlight - 1);
+
+        if (msg.type === 'result' && entry.executionId && this.session.executionId === entry.executionId) {
+          const okFlag = (msg.payload as { ok?: boolean } | null)?.ok;
+          const errType = (msg.payload as { error?: { type?: string } } | null)?.error?.type;
+          if (msg.error) {
+            this.session = transitionExecutionState(this.session, {
+              type: 'execution-failed',
+              executionId: entry.executionId,
+              error: msg.error,
+            });
+          } else if (errType === 'KeyboardInterrupt') {
+            this.session = transitionExecutionState(this.session, {
+              type: 'execution-cancelled',
+              executionId: entry.executionId,
+            });
+          } else if (okFlag === false) {
+            this.session = transitionExecutionState(this.session, {
+              type: 'execution-failed',
+              executionId: entry.executionId,
+              error: errType ?? 'Error',
+            });
+          } else {
+            this.session = transitionExecutionState(this.session, {
+              type: 'execution-completed',
+              executionId: entry.executionId,
+            });
+          }
+          this.emitInput(null);
+        }
 
         if (msg.error) {
           entry.reject(new Error(msg.error));
@@ -239,13 +359,23 @@ class PyodideClient {
           entry.resolve(msg.payload);
           if (this.inFlight === 0) {
             const okFlag = (msg.payload as { ok?: boolean } | null)?.ok;
+            const errType = (msg.payload as { error?: { type?: string } } | null)?.error?.type;
             this.setStatus({
-              state: msg.type === 'result' ? (okFlag === false ? 'failed' : 'completed') : 'ready',
+              state:
+                msg.type === 'result'
+                  ? errType === 'KeyboardInterrupt'
+                    ? 'cancelled'
+                    : okFlag === false
+                      ? 'failed'
+                      : 'completed'
+                  : 'ready',
               detail:
                 msg.type === 'result'
-                  ? okFlag === false
-                    ? 'Execution completed with errors'
-                    : 'Execution completed'
+                  ? errType === 'KeyboardInterrupt'
+                    ? 'Execution cancelled'
+                    : okFlag === false
+                      ? 'Execution completed with errors'
+                      : 'Execution completed'
                   : 'CPython 3.14 WASM Ready',
             });
           }
@@ -302,12 +432,23 @@ class PyodideClient {
   }
 
   interrupt() {
-    if (this.activeInput && this.inputCtrlArray) {
-      this.cancelInput();
+    const execId = this.session.executionId;
+    if (execId) {
+      this.session = transitionExecutionState(this.session, {
+        type: 'execution-cancelled',
+        executionId: execId,
+      });
+    }
+    this.emitInput(null);
+
+    if (this.inputCtrlArray) {
+      // Unblock Atomics.wait with SIG_CANCEL -> Python raises KeyboardInterrupt
+      Atomics.store(this.inputCtrlArray, 0, SIG_CANCEL);
+      Atomics.notify(this.inputCtrlArray, 0, 1);
     }
     if (this.interruptArray) {
       this.interruptArray[0] = 2;
-      this.setStatus({ state: 'cancelled', detail: 'Interrupt signal sent (SIGINT).' });
+      this.setStatus({ state: 'cancelled', detail: 'Execution cancelled.' });
       setTimeout(() => {
         if (this.interruptArray) this.interruptArray[0] = 0;
       }, 400);
@@ -342,11 +483,19 @@ class PyodideClient {
     if (this.inputCtrlArray) Atomics.store(this.inputCtrlArray, 0, 0);
 
     const requestId = this.reqSeq++;
+    const executionId = createExecutionId(requestId);
+    this.session = transitionExecutionState(this.session, {
+      type: 'execution-started',
+      executionId,
+    });
+    this.emitInput(null);
+
     this.inFlight += 1;
-    this.setStatus({ state: 'running', detail: 'Tracing Python execution…' });
+    this.setStatus({ state: 'running', detail: 'Running Python execution…' });
 
     const promise = new Promise<ExecutionResult>((resolve, reject) => {
       this.pending.set(requestId, {
+        executionId,
         resolve: resolve as (v: unknown) => void,
         reject,
         timeoutMs,
@@ -357,6 +506,7 @@ class PyodideClient {
     this.worker.postMessage({
       type: 'run',
       requestId,
+      executionId,
       code,
       stdinLines,
       enableAstRewrite,

@@ -1,14 +1,23 @@
 /// <reference lib="webworker" />
 import { loadPyodide, type PyodideInterface } from 'pyodide';
 import PYLENS_TRACER_PY from '../../packages/tracer/tracer.py?raw';
+import { createInputRequestId } from './executionProtocol';
 
 let pyodide: PyodideInterface | null = null;
 let ready = false;
 let initializing: Promise<void> | null = null;
 let activeRequestId: number | null = null;
+let activeExecutionId: string | null = null;
 let interruptView: Uint8Array | null = null;
 let inputCtrlView: Int32Array | null = null;
 let inputDataView: Uint8Array | null = null;
+
+// Signal values in inputCtrlView[0]:
+// 0 = waiting, 1 = value ready, 2 = execution stop (KeyboardInterrupt), 3 = genuine EOF (EOFError)
+const SIG_WAITING = 0;
+const SIG_VALUE = 1;
+const SIG_CANCEL = 2;
+const SIG_EOF = 3;
 
 interface InitMessage {
   type: 'init';
@@ -21,6 +30,7 @@ interface InitMessage {
 interface RunMessage {
   type: 'run';
   requestId: number;
+  executionId: string;
   code: string;
   stdinLines: string[];
   enableAstRewrite: boolean;
@@ -49,39 +59,54 @@ interface FlowchartMessage {
 
 type WorkerInbound = InitMessage | RunMessage | QaMessage | WriteFileMessage | FlowchartMessage;
 
-function waitForInteractiveInput(promptText: string, stdoutSoFar: string): string | null {
-  if (!inputCtrlView || !inputDataView) return null;
+function waitForInteractiveInput(
+  promptText: string,
+  stdoutBeforePrompt: string,
+  lineNo: number | null,
+  seqNum: number
+): { action: 'value'; value: string } | { action: 'eof' } | { action: 'cancel' } {
+  if (!inputCtrlView || !inputDataView || !activeExecutionId) {
+    return { action: 'eof' };
+  }
 
-  Atomics.store(inputCtrlView, 0, 0);
+  Atomics.store(inputCtrlView, 0, SIG_WAITING);
   Atomics.store(inputCtrlView, 1, 0);
 
   self.postMessage({
-    type: 'input-request',
+    type: 'stdin-request',
     requestId: activeRequestId,
-    prompt: promptText,
-    stdoutSoFar,
+    executionId: activeExecutionId,
+    inputRequestId: createInputRequestId(Number(seqNum) || 1),
+    prompt: String(promptText ?? ''),
+    stdoutBeforePrompt: String(stdoutBeforePrompt ?? ''),
+    line: typeof lineNo === 'number' && Number.isFinite(lineNo) ? lineNo : null,
+    sequence: Number(seqNum) || 1,
   });
 
-  // Block worker thread in 150ms slices so SIGINT interrupts respond immediately
+  // Suspend worker cleanly in 120ms slices so Stop/SIGINT interrupts instantly
   const decoder = new TextDecoder();
   while (true) {
     if (interruptView && interruptView[0] === 2) {
-      Atomics.store(inputCtrlView, 0, 0);
-      return null;
+      Atomics.store(inputCtrlView, 0, SIG_WAITING);
+      return { action: 'cancel' };
     }
     const signal = Atomics.load(inputCtrlView, 0);
-    if (signal === 1) {
+    if (signal === SIG_VALUE) {
       const byteLen = Math.min(inputDataView.byteLength, Math.max(0, Atomics.load(inputCtrlView, 1)));
       const copy = new Uint8Array(byteLen);
       copy.set(inputDataView.subarray(0, byteLen));
-      Atomics.store(inputCtrlView, 0, 0);
-      return decoder.decode(copy);
+      Atomics.store(inputCtrlView, 0, SIG_WAITING);
+      return { action: 'value', value: decoder.decode(copy) };
     }
-    if (signal === 2) {
-      Atomics.store(inputCtrlView, 0, 0);
-      return null;
+    if (signal === SIG_CANCEL) {
+      Atomics.store(inputCtrlView, 0, SIG_WAITING);
+      return { action: 'cancel' };
     }
-    Atomics.wait(inputCtrlView, 0, 0, 150);
+    if (signal === SIG_EOF) {
+      Atomics.store(inputCtrlView, 0, SIG_WAITING);
+      return { action: 'eof' };
+    }
+    Atomics.wait(inputCtrlView, 0, SIG_WAITING, 120);
   }
 }
 
@@ -125,10 +150,17 @@ async function ensurePyodide(msg: InitMessage) {
 
     await pyodide.runPythonAsync(PYLENS_TRACER_PY);
 
-    // Register synchronous SharedArrayBuffer interactive input() bridge when supported
+    // Register synchronous SharedArrayBuffer interactive input() bridge (returns JS object -> convert via to_py)
     if (inputCtrlView && inputDataView) {
-      pyodide.globals.set('_pylens_js_input_cb', waitForInteractiveInput);
-      pyodide.runPython('set_interactive_input_handler(_pylens_js_input_cb)');
+      pyodide.globals.set('_pylens_js_input_cb', (p: string, s: string, l: number | null, seq: number) =>
+        waitForInteractiveInput(p, s, l, seq)
+      );
+      pyodide.runPython(
+        'def _pylens_input_wrapper(p, s, l, seq):\n' +
+          '    res = _pylens_js_input_cb(p, s, l, seq)\n' +
+          '    return res.to_py() if hasattr(res, "to_py") else dict(res)\n' +
+          'set_interactive_input_handler(_pylens_input_wrapper)'
+      );
     }
 
     ready = true;
@@ -187,6 +219,7 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
 
   if (msg.type === 'run') {
     activeRequestId = msg.requestId;
+    activeExecutionId = msg.executionId;
     try {
       pyodide.globals.set('_pylens_req_src', msg.code);
       pyodide.globals.set('_pylens_req_stdin', msg.stdinLines);
@@ -197,16 +230,19 @@ self.onmessage = async (event: MessageEvent<WorkerInbound>) => {
       self.postMessage({
         type: 'result',
         requestId: msg.requestId,
+        executionId: msg.executionId,
         payload: JSON.parse(rawJson),
       });
     } catch (err) {
       self.postMessage({
         type: 'result',
         requestId: msg.requestId,
+        executionId: msg.executionId,
         error: err instanceof Error ? err.message : String(err),
       });
     } finally {
       activeRequestId = null;
+      activeExecutionId = null;
     }
     return;
   }

@@ -126,8 +126,8 @@ def test_interactive_input_handler_roundtrip_and_cancel():
     )
     seen = []
 
-    def _fake_prompt(prompt, stdout_so_far):
-        seen.append((prompt, stdout_so_far))
+    def _fake_prompt(prompt, stdout_before_prompt, call_line, seq):
+        seen.append((prompt, stdout_before_prompt, call_line, seq))
         return "42"
 
     tracer.set_interactive_input_handler(_fake_prompt)
@@ -138,14 +138,14 @@ def test_interactive_input_handler_roundtrip_and_cancel():
 
     assert res["ok"] is True
     assert seen and seen[0][0] == "Enter: " and "Pay: 588.0" in seen[0][1]
+    assert seen[0][2] == 5 and seen[0][3] == 1
     assert "Number: 42" in res["stdout"]
 
     # Cancelling input returns None and raises EOFError cleanly
-    tracer.set_interactive_input_handler(lambda _p, _s: None)
+    tracer.set_interactive_input_handler(lambda _p, _s, _l, _q: None)
     try:
         cancelled = json.loads(tracer.run_traced_python("x = input('Name: ')\n", [], False))
     finally:
         tracer.set_interactive_input_handler(None)
     assert cancelled["ok"] is False
     assert cancelled["error"]["type"] == "EOFError"
-    assert "cancelled" in cancelled["error"]["message"].lower()

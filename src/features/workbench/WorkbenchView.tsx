@@ -81,12 +81,24 @@ export function WorkbenchView() {
   const [selectedCode, setSelectedCode] = useState('');
   const [wordWrap, setWordWrap] = useState(false);
   const [jumpToLine, setJumpToLine] = useState<{ line: number; seq: number } | null>(null);
-  const [execState, setExecState] = useState<'idle' | 'running' | 'completed' | 'failed' | 'cancelled'>('idle');
+  const [execState, setExecState] = useState<'idle' | 'running' | 'awaiting_input' | 'completed' | 'failed' | 'cancelled'>('idle');
+  const [waitingLine, setWaitingLine] = useState<number | null>(null);
 
   const shellRef = useRef<HTMLDivElement>(null);
   const runSeqRef = useRef(0);
   const activeWsRef = useRef(workspaceKey);
   activeWsRef.current = workspaceKey;
+
+  useEffect(() => pyodideClient.subscribeInput((req) => {
+    if (req) {
+      setExecState('awaiting_input');
+      setWaitingLine(req.line);
+      setMobilePane('code');
+    } else {
+      setWaitingLine(null);
+      setExecState((cur) => (cur === 'awaiting_input' ? 'running' : cur));
+    }
+  }), [setMobilePane]);
 
   // Warm Pyodide worker automatically when entering Workbench
   useEffect(() => {
@@ -617,7 +629,23 @@ export function WorkbenchView() {
                 <CodeEditorPane
                   value={code}
                   onChange={(next) => setDraftCode(workspaceKey, next)}
-                  step={currentStep}
+                  step={
+                    currentStep ??
+                    (waitingLine
+                      ? {
+                          stepIndex: 0,
+                          line: waitingLine,
+                          event: 'line',
+                          funcName: '<module>',
+                          stdoutSoFar: '',
+                          frames: [],
+                          heap: [],
+                          aliasingEvents: [],
+                          expressions: [],
+                          skippedRanges: [],
+                        }
+                      : null)
+                  }
                   errorLine={result?.error?.line ?? null}
                   keywordMode={keywordMode}
                   wordWrap={wordWrap}
