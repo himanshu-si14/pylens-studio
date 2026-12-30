@@ -16,7 +16,7 @@ PyLens Studio separates two distinct helper systems so learners are never misled
 
 Set **any one** on the backend server (never in `VITE_*` frontend variables):
 
-- `GEMINI_API_KEY` (optional `GEMINI_MODEL`, default `gemini-3.8-flash`)
+- `GEMINI_API_KEY` (optional `GEMINI_MODEL`, default `gemini-3.5-flash-lite` with automatic fallback to `gemini-3.8-flash`)
 - `OPENAI_API_KEY` (optional `OPENAI_MODEL`, default `gpt-4o-mini`)
 - `ANTHROPIC_API_KEY` (optional `ANTHROPIC_MODEL`, default `claude-3-5-haiku-latest`)
 

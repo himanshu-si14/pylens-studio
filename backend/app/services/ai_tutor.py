@@ -43,7 +43,7 @@ def get_tutor_config() -> dict[str, Any]:
         return {
             "configured": True,
             "provider": "gemini",
-            "model": os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
+            "model": os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite"),
             "apiKey": os.environ["GEMINI_API_KEY"],
         }
     if os.environ.get("OPENAI_API_KEY"):
@@ -117,7 +117,7 @@ def _build_system_and_user_prompt(payload: dict[str, Any]) -> tuple[str, str]:
     return system_prompt, "\n\n".join(sections)
 
 
-def _post_json(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float = 45.0) -> dict[str, Any]:
+def _post_json(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float = 18.0) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
@@ -171,26 +171,44 @@ def ask_ai_tutor(payload: dict[str, Any]) -> dict[str, Any]:
     api_key = cfg["apiKey"]
 
     if provider == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        resp = _post_json(
-            url,
-            {
-                "system_instruction": {"parts": [{"text": system_prompt}]},
-                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {
-                    "temperature": 0.25,
-                    "responseMimeType": "application/json",
-                    "thinkingConfig": {"thinking_level": "low"},
-                },
-            },
-            headers={"x-goog-api-key": api_key},
-        )
-        candidates = resp.get("candidates") or []
-        raw_text = (
-            candidates[0]["content"]["parts"][0].get("text", "")
-            if candidates and candidates[0].get("content", {}).get("parts")
-            else ""
-        )
+        candidates_models = [model]
+        for alt in ("gemini-3.5-flash-lite", "gemini-3.8-flash"):
+            if alt not in candidates_models:
+                candidates_models.append(alt)
+
+        raw_text = ""
+        last_err: TutorProviderError | None = None
+        for m in candidates_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+            try:
+                resp = _post_json(
+                    url,
+                    {
+                        "system_instruction": {"parts": [{"text": system_prompt}]},
+                        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                        "generationConfig": {
+                            "temperature": 0.25,
+                            "responseMimeType": "application/json",
+                            "thinkingConfig": {"thinking_level": "minimal" if "lite" in m else "low"},
+                        },
+                    },
+                    headers={"x-goog-api-key": api_key},
+                    timeout=18.0,
+                )
+                candidates = resp.get("candidates") or []
+                raw_text = (
+                    candidates[0]["content"]["parts"][0].get("text", "")
+                    if candidates and candidates[0].get("content", {}).get("parts")
+                    else ""
+                )
+                model = m
+                if raw_text.strip():
+                    break
+            except TutorProviderError as exc:
+                last_err = exc
+                continue
+        if not raw_text.strip() and last_err is not None:
+            raise last_err
     elif provider == "openai":
         resp = _post_json(
             "https://api.openai.com/v1/chat/completions",
