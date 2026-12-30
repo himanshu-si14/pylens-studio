@@ -1,6 +1,7 @@
 """Authentication & user preferences router."""
 from __future__ import annotations
 
+import os
 import uuid
 from typing import Any, Optional
 
@@ -30,6 +31,7 @@ def _set_session_cookie(response: Response, token: str) -> None:
         value=token,
         httponly=True,
         samesite="lax",
+        secure=bool(os.environ.get("VERCEL")),
         max_age=60 * 60 * 24 * 14,
         path="/",
     )

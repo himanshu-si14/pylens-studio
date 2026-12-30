@@ -32,6 +32,8 @@ def init_db() -> None:
 
 @contextmanager
 def get_conn() -> Iterator[sqlite3.Connection]:
+    if not DB_PATH.exists():
+        init_db()
     conn = sqlite3.connect(str(DB_PATH), timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
