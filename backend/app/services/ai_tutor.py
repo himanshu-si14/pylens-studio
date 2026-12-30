@@ -43,7 +43,7 @@ def get_tutor_config() -> dict[str, Any]:
         return {
             "configured": True,
             "provider": "gemini",
-            "model": os.environ.get("GEMINI_MODEL", "gemini-2.0-flash"),
+            "model": os.environ.get("GEMINI_MODEL", "gemini-3.8-flash"),
             "apiKey": os.environ["GEMINI_API_KEY"],
         }
     if os.environ.get("OPENAI_API_KEY"):
@@ -171,7 +171,7 @@ def ask_ai_tutor(payload: dict[str, Any]) -> dict[str, Any]:
     api_key = cfg["apiKey"]
 
     if provider == "gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         resp = _post_json(
             url,
             {
@@ -179,7 +179,7 @@ def ask_ai_tutor(payload: dict[str, Any]) -> dict[str, Any]:
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
                 "generationConfig": {"temperature": 0.25, "responseMimeType": "application/json"},
             },
-            headers={},
+            headers={"x-goog-api-key": api_key},
         )
         candidates = resp.get("candidates") or []
         raw_text = (
