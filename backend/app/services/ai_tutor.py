@@ -117,7 +117,7 @@ def _build_system_and_user_prompt(payload: dict[str, Any]) -> tuple[str, str]:
     return system_prompt, "\n\n".join(sections)
 
 
-def _post_json(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float = 20.0) -> dict[str, Any]:
+def _post_json(url: str, body: dict[str, Any], headers: dict[str, str], timeout: float = 45.0) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
@@ -177,7 +177,11 @@ def ask_ai_tutor(payload: dict[str, Any]) -> dict[str, Any]:
             {
                 "system_instruction": {"parts": [{"text": system_prompt}]},
                 "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-                "generationConfig": {"temperature": 0.25, "responseMimeType": "application/json"},
+                "generationConfig": {
+                    "temperature": 0.25,
+                    "responseMimeType": "application/json",
+                    "thinkingConfig": {"thinking_level": "low"},
+                },
             },
             headers={"x-goog-api-key": api_key},
         )
