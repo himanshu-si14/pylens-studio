@@ -359,7 +359,7 @@ export function ChapterInteractiveWidget({
         </div>
         <div className="stack-sm">
           {teamRows.map((row) => (
-            <div key={row.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(150px, 1.3fr) minmax(80px, 2fr) 56px', gap: 10, alignItems: 'center' }}>
+            <div key={row.label} className="leaderboard-row">
               <span className="mono xs" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={row.label}>
                 {row.label}
               </span>

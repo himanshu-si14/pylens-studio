@@ -69,7 +69,7 @@ export function MasteryView() {
               <span className="small">All scheduled margin cards are currently caught up! Next intervals appear inside each chapter as retrievability decays.</span>
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {dueCards.map(({ ch, mc, state }) => {
                 const variant = mc.variants[(state.paramSeed - 1) % mc.variants.length];
                 const isOpen = Boolean(revealed[mc.id]);
@@ -165,7 +165,7 @@ export function MasteryView() {
             <h2 className="section-title">Progressive Error Unscaffolding (Stages 1 → 3)</h2>
             <span className="xs muted">&lt;40% Stage 1 (shown) · 40–75% Stage 2 (collapsed) · &gt;75% Stage 3 (raw only)</span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
             {ALL_ERROR_FAMILIES.map((fam) => {
               const val = errorMastery[fam] ?? 0.25;
               const stage = getUnscaffoldingStage(val);

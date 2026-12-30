@@ -404,7 +404,7 @@ export function LandingView() {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
               gap: '0 32px',
               borderTop: '1px solid var(--hairline)',
             }}

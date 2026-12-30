@@ -119,6 +119,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-canvas);
 }
 
@@ -206,6 +208,19 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Workbench pane slot wrapper so mobile/tablet tab switching hides inactive panes cleanly */
+.workbench-pane-slot {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workbench-pane-slot[data-desktop-hidden="true"] {
+  display: none;
 }
 
 /* Keyboard-operable resize splitter */
@@ -236,7 +251,51 @@
   pointer-events: none;
 }
 
-/* Mobile 3-tab shell (< 1024px) */
+/* Responsive Command Bar: crisp 2-row header on phones & tablets (<= 900px) */
+@media (max-width: 900px) {
+  .command-bar {
+    height: auto;
+    min-height: var(--topbar-height);
+    flex-wrap: wrap;
+    padding: 6px 14px 0;
+    gap: 6px 10px;
+  }
+
+  .command-bar-left {
+    display: contents;
+  }
+
+  .brand-btn {
+    order: 1;
+    font-size: 15px;
+    padding: 6px 2px;
+  }
+
+  .command-bar-right {
+    order: 2;
+    margin-left: auto;
+    gap: 6px;
+  }
+
+  .primary-nav {
+    order: 3;
+    width: calc(100% + 28px);
+    margin: 0 -14px;
+    padding: 0 10px;
+    border-top: 1px solid var(--hairline);
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .nav-tab {
+    height: 42px;
+    padding: 0 12px;
+    font-size: 13.5px;
+    flex-shrink: 0;
+  }
+}
+
+/* Mobile & Tablet 3-tab Workbench shell (< 1024px) */
 .mobile-pane-tabs {
   display: none;
   border-bottom: 1px solid var(--hairline);
@@ -255,12 +314,12 @@
   }
 
   .mobile-pane-tab {
-    height: 40px;
+    height: 44px;
     border: 0;
     border-bottom: 2px solid transparent;
     background: transparent;
     color: var(--ink-muted);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     cursor: pointer;
   }
@@ -279,13 +338,32 @@
     display: none;
   }
 
+  .workbench-pane-slot {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    display: flex !important;
+  }
+
+  .workbench-pane-slot[data-mobile-hidden="true"] {
+    display: none !important;
+  }
+
   .pane {
     flex: 1;
     width: 100%;
   }
 
   .pane[data-mobile-hidden="true"] {
-    display: none;
+    display: none !important;
+  }
+
+  .pane-header {
+    height: auto;
+    min-height: 46px;
+    padding: 7px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 }
 
@@ -333,15 +411,14 @@
 }
 
 @media (max-width: 680px) {
-  .command-bar {
-    padding: 0 12px;
-    gap: 8px;
-  }
   .page-container {
-    padding: 24px 16px 64px;
+    padding: 22px 14px calc(64px + env(safe-area-inset-bottom, 0px));
   }
   .landing-cta-band {
-    padding: 24px 20px;
+    padding: 22px 18px;
+  }
+  .landing-band {
+    padding: 34px 0;
   }
 }
 
@@ -378,8 +455,68 @@
 
 @media (max-width: 1120px) {
   .project-grid {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .project-grid > .pane {
+    flex: none;
+    overflow: visible;
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--hairline-strong);
+  }
+
+  .project-grid > .pane > .pane-body {
+    overflow: visible;
+  }
+
+  .project-grid .cm-shell {
+    min-height: 260px;
+    height: 280px;
+    flex: none;
+  }
+
+  .project-grid .console-drawer {
+    max-height: 240px;
+  }
+}
+
+/* Responsive toast bar & safe-area insets on mobile */
+@media (max-width: 640px) {
+  .toast-stack {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+  }
+
+  .settings-drawer {
+    width: 100vw;
+  }
+
+  .auth-card {
+    padding: 22px 18px;
+  }
+
+  .workbench-subbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .workbench-subbar .select-compact {
+    max-width: 100%;
+  }
+
+  .transport-bar {
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page-header {
+    padding-bottom: 18px;
+    margin-bottom: 20px;
+    gap: 14px;
   }
 }
 
@@ -536,7 +673,7 @@
 
 .project-preview-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(275px, 100%), 1fr));
   gap: 14px;
 }
 

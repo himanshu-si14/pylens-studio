@@ -142,7 +142,7 @@ export function AssessmentsView() {
                       {q.code}
                     </pre>
                   )}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))', gap: 10 }}>
                     {q.options.map((opt) => {
                       const active = picked === opt.id;
                       const right = opt.id === q.correctOptionId;

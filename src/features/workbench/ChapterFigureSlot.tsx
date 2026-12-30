@@ -38,7 +38,7 @@ export function ChapterFigureSlot({ figure }: { figure: FigureSlot }) {
 
       {figure.widgetType === 'hardware-flow' && (
         <div className="stack-sm">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
+          <div className="hw-flow-grid">
             {['Disk (Source)', 'RAM (Active)', 'CPU (Execute)', 'Output / I/O'].map((label, idx) => (
               <button
                 key={label}

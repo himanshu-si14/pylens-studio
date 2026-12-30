@@ -97,10 +97,17 @@
 /* Segmented control / tab strip */
 .seg-group {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--bg-canvas);
   padding: 2px;
+}
+
+.seg-group::-webkit-scrollbar {
+  display: none;
 }
 
 .seg-btn {
@@ -1046,6 +1053,76 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Responsive micro-widget & figure helper grids */
+.hw-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 520px) {
+  .hw-flow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.leaderboard-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.3fr) minmax(80px, 2fr) 56px;
+  gap: 10px;
+  align-items: center;
+}
+
+@media (max-width: 480px) {
+  .leaderboard-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 10px;
+  }
+  .leaderboard-row .mastery-bar-track {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}
+
+.whyline-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .whyline-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Comfortable touch targets on phones & tablets */
+@media (max-width: 768px) {
+  .btn-sm {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+  .seg-btn {
+    min-height: 33px;
+    padding: 0 10px;
+  }
+  .kw-grid {
+    grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  }
+  .pitfall-grid {
+    grid-template-columns: 1fr;
+  }
+  .lesson-footer-actions > .btn {
+    flex: 1 1 auto;
+  }
 }
 
 .truncate {

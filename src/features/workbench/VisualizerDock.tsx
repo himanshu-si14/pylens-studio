@@ -163,7 +163,7 @@ export function VisualizerDock({
               </button>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div className="whyline-grid">
             <div>
               <label htmlFor="why-line" className="xs muted">
                 Why did / didn’t line run?

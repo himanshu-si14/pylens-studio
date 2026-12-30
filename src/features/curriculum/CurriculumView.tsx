@@ -80,7 +80,7 @@ export function CurriculumView() {
             <input
               aria-label={`Search ${tab}`}
               className="field-input"
-              style={{ maxWidth: 320 }}
+              style={{ width: 'min(320px, 100%)' }}
               placeholder={tab === 'glossary' ? 'Filter terms or definitions…' : 'Filter exercises or labs…'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -246,7 +246,7 @@ export function CurriculumView() {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))',
                 gap: 10,
               }}
             >

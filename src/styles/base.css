@@ -59,11 +59,17 @@ h4 {
 }
 
 .display-title {
-  font-size: clamp(2.15rem, 3.5vw, 3.25rem);
-  line-height: 1.12;
-  letter-spacing: -0.028em;
+  font-size: clamp(1.75rem, 3.8vw, 3.2rem);
+  line-height: 1.14;
+  letter-spacing: -0.026em;
   text-wrap: balance;
   font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  html {
+    font-size: 15.5px;
+  }
 }
 
 .section-title {

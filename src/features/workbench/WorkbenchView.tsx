@@ -372,7 +372,8 @@ export function WorkbenchView() {
         style={{ gridTemplateColumns: gridCols }}
       >
         <div
-          style={{ display: r0 > 0 ? 'flex' : 'none', minWidth: 0, minHeight: 0, flexDirection: 'column' }}
+          className="workbench-pane-slot"
+          data-desktop-hidden={r0 <= 0 ? 'true' : undefined}
           data-mobile-hidden={mobilePane !== 'learn' ? 'true' : undefined}
         >
           <ProsePane
@@ -556,7 +557,8 @@ export function WorkbenchView() {
         )}
 
         <div
-          style={{ display: r2 > 0 ? 'flex' : 'none', minWidth: 0, minHeight: 0, flexDirection: 'column' }}
+          className="workbench-pane-slot"
+          data-desktop-hidden={r2 <= 0 ? 'true' : undefined}
           data-mobile-hidden={mobilePane !== 'visualize' ? 'true' : undefined}
         >
           <VisualizerDock

@@ -198,7 +198,7 @@ export function ProsePane({
         <select
           aria-label="Select Chapter"
           className="select-compact"
-          style={{ maxWidth: 210 }}
+          style={{ flex: '1 1 160px', maxWidth: '100%', minWidth: 0 }}
           value={chapter.chapterId}
           onChange={(e) => openChapter(Number(e.target.value))}
         >
